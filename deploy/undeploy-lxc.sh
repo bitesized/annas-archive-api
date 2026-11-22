@@ -5,6 +5,9 @@
 # Contains NO secrets. Auth is via your SSH agent / ~/.ssh/config.
 # The container is located by hostname (default) or an explicit --vmid.
 #
+# To ship a new version you don't need this: `deploy-lxc.sh --update`
+# redeploys into the existing container and keeps its settings and IP.
+#
 # Usage:
 #   ./deploy/undeploy-lxc.sh [options]
 #
@@ -22,7 +25,7 @@ VMID=""
 CT_HOSTNAME="annas-archive-api"
 ASSUME_YES=0
 
-usage() { sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+usage() { awk 'NR>=2 && /^set -euo/{exit} NR>=2{sub(/^# ?/,"");print}' "$0"; exit "${1:-0}"; }
 
 while [ $# -gt 0 ]; do
   case "$1" in
