@@ -13,20 +13,29 @@ PORT=4020 npm run dev  # Use a different port
 ## Architecture
 
 ```
-lib/annas.js          Core: parseSearchResults, search, fastDownload
+lib/annas.js          Core: parseSearchResults, search, fastDownload, checkUpstream
+lib/http.js           Express-only middleware (rate limit) — kept out of api/
 api/search.js         Thin handler — validation + JSON shaping only
 api/download.js       Thin handler — key extraction + proxy only
+api/health.js         Liveness; `?upstream=1` adds a mirror probe
 api/bearer.js         Shared `Authorization: Bearer` parsing for both handlers
+api/errors.js         Shared AnnasArchiveError → JSON `{error, code}` mapping
 public/index.html     Entire frontend (HTML + CSS + vanilla JS, no build)
 server.mjs            Express server wiring (static + api/ routes)
 test/parse.test.mjs   Parser tests using saved fixture HTML
+test/*.test.mjs       Login/session, handler and middleware tests (stubbed fetch)
 ```
+
+`npm run lint` runs ESLint; CI (`.github/workflows/ci.yml`) runs lint, tests and
+`npm audit --omit=dev` on Node 20/22/24.
 
 The handlers in `api/` must stay framework-agnostic (`req.query` in, `res.status().json()` out). All real logic belongs in `lib/annas.js`.
 
 ## Non-obvious constraints
 
 **User-Agent is required.** Every upstream request must send a browser-like UA or DDoS-Guard returns a challenge page instead of HTML.
+
+**Mirror TLDs are allowlisted.** The key is posted to whichever mirror a request names, so `resolveBaseUrl` rejects TLDs not on `ANNAS_ALLOWED_TLDS` with a 400 — never fall back silently. `ANNAS_BASE_URL` must be https.
 
 **Searches must be signed in.** Anna's Archive pushes *unauthenticated* requests for
 `/search` and `/md5/` through a DDoS-Guard JS challenge that `fetch` cannot solve —
@@ -52,6 +61,9 @@ them — see `isChallenge()`.
 | -------------------- | -------------------------- | ----------------------------------------- |
 | `PORT`               | `3000`                     | Dev server port                           |
 | `ANNAS_BASE_URL`     | `https://annas-archive.gd` | Upstream mirror                           |
+| `ANNAS_ALLOWED_TLDS` | `gd,gs,se,pk,gl`           | Mirror TLDs a request may select          |
+| `RATE_LIMIT_PER_MINUTE` | `60`                    | Per-IP limit on search/download; 0 = off  |
+| `TRUST_PROXY`        | unset                      | Express `trust proxy` (behind a proxy)    |
 
 ## Tests
 

@@ -45,7 +45,7 @@ Anna's Archive exposes a download API, however this API only accepts an MD5 hash
 
 This project served as a very useful exercise in both development and learning about important security considerations:
 
-* **Handling secrets** - A key requirement of the project is the passing of a secret download key to the download API. This key also serves as the login to the Anna's Archive website, and as such needs to be handled with care. An important part of this project was ensuring that the key doesn't persist anywhere server-side.
+* **Handling secrets** - A key requirement of the project is the passing of an account secret key to the download API. This key also serves as the login to the Anna's Archive website, and as such needs to be handled with care. An important part of this project was ensuring that the key doesn't persist anywhere server-side.
 * **Browser-like UA** - In order to avoid bot detection/captcha that Anna's Archive employs, the scraper uses a realistic user agent header.
 * **Reverse-engineering search results** - Anna's Archive doesn't expose a search API, so the search results need to be scraped from the rendered HTML from the search results page. The core of the JSONified search results is the MD5 hash that's taken from the URL of the linked books from the search page, as I determined it was the least likely to change. Once this is located the parser walks up levels to find the rest of the required information within the search result card. This per-card method prevents one malformed result from poisoning others.
 * **Isolation of live download counts** - The live download counts for each search result do not appear in the raw HTML, instead they are fetched per result on the client side. As such they had to be isolated via the developer tools' network tab to identify the endpoint being hit.
@@ -54,7 +54,7 @@ This project served as a very useful exercise in both development and learning a
 
 ### Legal and ethical considerations
 
-Anna's Archive is a shadow library that indexes copyrighted materials. This tool automates requests against a public mirror that is specified by the user, and downloading any copyrighted materials requires a download key that is required to be provided by the user. I don't endorse or promote the use of this tool to access any material you don't have the legal right to access - it was built purely to overcome a personal issue in my reading setup.
+Anna's Archive is a shadow library that indexes copyrighted materials. This tool automates requests against a public mirror that is specified by the user, and downloading any copyrighted materials requires an account secret key that is required to be provided by the user. I don't endorse or promote the use of this tool to access any material you don't have the legal right to access - it was built purely to overcome a personal issue in my reading setup.
 
 ## Quick start
 
@@ -62,7 +62,8 @@ Anna's Archive is a shadow library that indexes copyrighted materials. This tool
 npm install
 npm run dev            # http://localhost:3000
 PORT=4020 npm run dev  # if 3000 is taken
-npm test               # offline parser tests, no network
+npm test               # offline tests, no network
+npm run lint           # ESLint
 ```
 
 Open the app, then **paste your Anna's Archive account secret key into ⚙ Settings
@@ -126,7 +127,8 @@ redeploy breaks any DHCP reservation. Pass the old MAC back in:
 
 ## API
 
-Two `GET` endpoints, both returning JSON. `server.mjs` serves `public/` and mounts
+Three `GET` endpoints, all returning JSON — errors included, as
+`{ "error": "...", "code"?: "..." }`. `server.mjs` serves `public/` and mounts
 each file in `api/` as a handler; the handlers are framework-agnostic
 (`req.query` in, `res.status().json()` out) and all real logic lives in
 `lib/annas.js`.
@@ -154,6 +156,7 @@ stored, and an expired session triggers one silent re-login.
 | ----------- | ------- | ------- | ----- |
 | `query`     | string  | —       | **Required.** Title, author, ISBN, DOI, or MD5. |
 | `limit`     | integer | `20`    | Clamped to `1`–`50`. |
+| `page`      | integer | `1`     | Upstream results page, clamped to `1`–`100`. |
 | `downloads` | string  | `true`  | `false` skips download-count lookups (faster). |
 | `tld`       | string  | —       | Mirror TLD, e.g. `gd`, `pk`, `gl`. See [Mirrors](#mirrors). |
 
@@ -162,12 +165,17 @@ stored, and an expired session triggers one silent re-login.
 ```json
 {
   "query": "clean code",
+  "page": 1,
   "count": 2,
   "results": [
     {
       "title": "Clean Code: A Handbook of Agile Software Craftsmanship",
       "author": "Robert C. Martin",
       "format": "pdf",
+      "year": "2008",
+      "language": "English [en]",
+      "size": "3.6MB",
+      "publisher": "Prentice Hall",
       "downloads": 15432,
       "cover_url": "https://covers.z-lib.sk/covers400/.../cover.jpg",
       "url": "https://annas-archive.gd/md5/abc123...",
@@ -182,6 +190,10 @@ stored, and an expired session triggers one silent re-login.
 | `title`     | string         | Whitespace-normalised. |
 | `author`    | string         | Empty if the card has no author. |
 | `format`    | string \| null | Lowercased: `pdf`, `epub`, `mobi`, `djvu`, … |
+| `year`      | string \| null | Publication year from the metadata line. |
+| `language`  | string \| null | As shown upstream, e.g. `English [en]`. |
+| `size`      | string \| null | File size, e.g. `3.6MB`. |
+| `publisher` | string \| null | Publisher line, often with edition and year. |
 | `downloads` | number \| null | `null` if not fetched or the lookup failed. |
 | `cover_url` | string \| null | Absolute URL, `null` when there's no cover. |
 | `url`       | string         | Anna's Archive detail page. |
@@ -191,10 +203,11 @@ stored, and an expired session triggers one silent re-login.
 
 | Status | Condition |
 | ------ | --------- |
-| `400`  | `query` missing or empty. |
-| `401`  | Upstream served a bot check (`code: "CHALLENGE"`), or the key was rejected. |
+| `400`  | `query` missing, empty or over 256 characters; or `tld` not on the allowlist (`code: "UNKNOWN_MIRROR"`). |
+| `401`  | Upstream served a bot check (`code: "CHALLENGE"`), or the key was rejected (`code: "BAD_KEY"`). |
+| `429`  | Rate limit hit — see `RATE_LIMIT_PER_MINUTE`. Comes with `Retry-After`. |
 | `502`  | Upstream unreachable or returned a non-OK status. |
-| `500`  | Anything else. |
+| `500`  | Anything else (`"Internal server error"`; details go to the server log). |
 
 ```bash
 curl 'http://localhost:3000/api/search?query=clean%20code&limit=10' \
@@ -204,12 +217,12 @@ curl 'http://localhost:3000/api/search?query=clean%20code&limit=10' \
 ### `GET /api/download`
 
 Resolves an MD5 into a time-limited download URL by proxying Anna's Archive's
-`fast_download.json` with your member key.
+`fast_download.json` with your account secret key.
 
 **Authentication** — required, per request, never persisted server-side:
 
 ```
-Authorization: Bearer <your-fast-download-key>
+Authorization: Bearer <your-account-secret-key>
 ```
 
 There's no environment-variable fallback, so an unauthenticated request can't
@@ -219,24 +232,45 @@ spend the operator's key.
 
 | Param | Type   | Notes |
 | ----- | ------ | ----- |
-| `md5` | string | **Required.** The hash from a search result. |
+| `md5` | string | **Required.** The 32-character hex hash from a search result. |
 | `tld` | string | Mirror TLD. See [Mirrors](#mirrors) — your key is sent to this host. |
 
 **Response `200`** passes the upstream JSON straight through, including
-`download_url`.
+`download_url`. A response without an `http(s)` `download_url` becomes a
+`502`.
 
 **Errors**
 
 | Status    | Condition |
 | --------- | --------- |
-| `400`     | `md5` missing. |
+| `400`     | `md5` missing or not 32 hex characters; or `tld` not on the allowlist. |
 | `401`     | No key in the header. |
-| `4xx/5xx` | Upstream error, status passed through (`502` if none). |
+| `429`     | Rate limit hit. |
+| `4xx/5xx` | Upstream error, status and message passed through (`502` if none). |
 
 ```bash
 curl 'http://localhost:3000/api/download?md5=abc123...' \
   -H 'Authorization: Bearer YOUR_KEY'
 ```
+
+### `GET /api/health`
+
+Liveness check for Docker's `HEALTHCHECK` and the deploy smoke test. No key,
+not rate-limited. Returns `{ "ok": true }` whenever the server is up.
+
+`?upstream=1` also sends a `HEAD` to the default mirror and adds its state —
+opt-in, so a frequent healthcheck doesn't become a stream of requests to Anna's
+Archive:
+
+```json
+{
+  "ok": true,
+  "upstream": { "url": "https://annas-archive.gd", "status": "ok", "http_status": 200 }
+}
+```
+
+`status` is `ok`, `challenged` (reachable but behind the bot check — searches
+with a key still work) or `unreachable` (with an `error` message).
 
 ---
 
@@ -245,10 +279,16 @@ curl 'http://localhost:3000/api/download?md5=abc123...' \
 Anna's Archive runs the same site across several TLDs. Set one globally with
 `ANNAS_BASE_URL`, per request with `tld`, or in the UI's Settings panel. `tld`
 swaps the final label of `ANNAS_BASE_URL`'s host, so `gd` → `annas-archive.gd`.
-A leading dot is fine; anything malformed or unknown falls back to the default.
+A leading dot is fine.
+
+Only TLDs on an allowlist are accepted — `gd`, `gs`, `se`, `pk` and `gl` by
+default, plus whatever `ANNAS_BASE_URL` itself uses. Anything else is a `400`
+(`code: "UNKNOWN_MIRROR"`) rather than a silent fallback, so a typo can't send
+your key somewhere unexpected and a value like `local` can't point the server
+at a host on your own network. Change the list with `ANNAS_ALLOWED_TLDS`.
 
 > [!WARNING]
-> **Your download key is sent to whichever mirror you select**, as a `key=`
+> **Your account secret key is sent to whichever mirror you select**, as a `key=`
 > query parameter on the upstream URL. A mistyped, outdated, or squatted domain
 > receives it in full and logs it.
 >
@@ -261,13 +301,32 @@ A leading dot is fine; anything malformed or unknown falls back to the default.
 
 ## Configuration
 
-| Variable         | Default                    | Purpose |
-| ---------------- | -------------------------- | ------- |
-| `PORT`           | `3000`                     | Server port. |
-| `ANNAS_BASE_URL` | `https://annas-archive.gd` | Default mirror — see the warning above. |
+| Variable                | Default                    | Purpose |
+| ----------------------- | -------------------------- | ------- |
+| `PORT`                  | `3000`                     | Server port. |
+| `ANNAS_BASE_URL`        | `https://annas-archive.gd` | Default mirror — see the warning above. Must be `https://`; the server refuses to start otherwise. |
+| `ANNAS_ALLOWED_TLDS`    | `gd,gs,se,pk,gl`           | Comma-separated mirror TLDs a request may pick with `tld`. |
+| `RATE_LIMIT_PER_MINUTE` | `60`                       | Requests per client IP per minute to `/api/search` and `/api/download`. `0` disables it. |
+| `TRUST_PROXY`           | unset                      | Express `trust proxy` setting — a hop count (`1`), `loopback`, or an address list. Set it behind a reverse proxy so the rate limit sees real client IPs. |
 
 Every upstream request sends a browser-like `User-Agent` and times out after
-30s.
+30s. Download-count lookups get 5s each and 10s overall; a slow one leaves
+`downloads: null`.
+
+### Running behind a reverse proxy
+
+The server speaks plain HTTP. Anywhere other than `localhost`, put it behind a
+TLS-terminating proxy (Caddy, nginx, Traefik) — the account secret key travels
+in the `Authorization` header of every request, so it must not cross a network
+in cleartext. Set `TRUST_PROXY=1` (or the proxy's address) so rate limiting
+works per client rather than lumping everyone under the proxy's IP. A minimal
+Caddyfile:
+
+```
+books.example.com {
+    reverse_proxy localhost:3000
+}
+```
 
 ---
 
@@ -280,7 +339,7 @@ Importable directly if you want the logic without the server.
   card, and pulls the author, cover, and `language · FORMAT · size · year` line.
   This is what the tests exercise.
 
-- **`search(query, { limit, includeDownloads, tld, key })`** — fetches, parses,
+- **`search(query, { limit, page, includeDownloads, tld, key })`** — fetches, parses,
   trims to `limit`, then fans out to `/dyn/md5/inline_info/<md5>` for download
   counts, which aren't in the static HTML. Concurrency is capped at 10 out of
   politeness, and a failed count leaves `downloads: null` rather than sinking
@@ -291,7 +350,11 @@ Importable directly if you want the logic without the server.
   `/dyn/api/fast_download.json` request and returns the upstream JSON.
 
 - **`resolveBaseUrl(tld)`** — maps a TLD onto the base URL by swapping the
-  host's final label. Both `search` and `fastDownload` use it.
+  host's final label, throwing a `400` for TLDs off the allowlist. Both
+  `search` and `fastDownload` use it.
+
+- **`checkUpstream()`** — the `HEAD` probe behind `/api/health?upstream=1`.
+  Never throws.
 
 Unreachable or unparseable upstreams throw `AnnasArchiveError`.
 
@@ -324,18 +387,26 @@ are user-submitted data and treated as an XSS vector.
 api/
   search.js        /api/search — validation + JSON shaping
   download.js      /api/download — key extraction + proxy
+  health.js        /api/health — liveness, optional upstream probe
   bearer.js        Shared Authorization: Bearer parsing
+  errors.js        Shared error → JSON response mapping
 lib/
   annas.js         Scrape + download core, session handling
+  http.js          Express middleware (rate limit)
 public/
   index.html       The entire front end
 test/
-  parse.test.mjs   Offline parser tests
-  fixtures/        Saved search-page HTML
+  parse.test.mjs     Offline parser tests
+  annas.test.mjs     Login, sessions, mirrors, fastDownload (stubbed fetch)
+  handlers.test.mjs  Handler validation and error shaping
+  http.test.mjs      Middleware
+  fixtures/          Saved search-page HTML
 deploy/
   deploy-lxc.sh    Create a Proxmox LXC, run the app as a systemd service
   undeploy-lxc.sh  Stop and destroy it
 server.mjs         Express server
 Dockerfile         node:24.22.1-alpine, non-root, prod deps
 .dockerignore      Keeps the build context lean
+eslint.config.js   npm run lint
+.github/workflows/ci.yml  Lint, tests and npm audit on Node 20/22/24
 ```
