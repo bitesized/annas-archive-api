@@ -5,12 +5,16 @@ npm-debug.log*
 .gitignore
 .env
 .env.*
+.npmrc
 .DS_Store
 Thumbs.db
 .idea
 .vscode
 .claude
 test
+deploy
+*.tar
+*.tar.gz
 README.md
 CLAUDE.md
 Dockerfile
