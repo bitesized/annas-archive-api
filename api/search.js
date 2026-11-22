@@ -1,8 +1,10 @@
-import { search, AnnasArchiveError } from "../lib/annas.js";
+import { search } from "../lib/annas.js";
 import { getBearerKey } from "./bearer.js";
+import { sendError } from "./errors.js";
 
 const DEFAULT_LIMIT = 20;
 const MAX_LIMIT = 50;
+const MAX_QUERY_LENGTH = 256;
 
 // Express turns a repeated query parameter (?query=a&query=b) into an array,
 // and callers below call .trim() unconditionally — only a plain string is
@@ -13,6 +15,12 @@ export default async function handler(req, res) {
   const query = str(req.query.query).trim();
   if (!query) {
     res.status(400).json({ error: "query is required" });
+    return;
+  }
+  if (query.length > MAX_QUERY_LENGTH) {
+    res
+      .status(400)
+      .json({ error: `query must be at most ${MAX_QUERY_LENGTH} characters` });
     return;
   }
 
@@ -31,9 +39,6 @@ export default async function handler(req, res) {
     const results = await search(query, { limit, includeDownloads, tld, key });
     res.status(200).json({ query, count: results.length, results });
   } catch (err) {
-    // A challenge or a rejected key is a 401 the UI can act on, not a 502.
-    const status =
-      err.status || (err instanceof AnnasArchiveError ? 502 : 500);
-    res.status(status).json({ error: err.message, code: err.code });
+    sendError(res, err);
   }
 }

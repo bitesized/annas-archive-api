@@ -1,7 +1,7 @@
 /**
  * Offline tests for the api/ handlers' own validation — the parts that run
- * before lib/annas.js ever touches the network, so no fetch stubbing is
- * needed here.
+ * before lib/annas.js ever touches the network — and their error shaping,
+ * which stubs globalThis.fetch.
  */
 
 import { test } from "node:test";
@@ -54,6 +54,36 @@ test("search handler: an unknown mirror is a 400, not a silent fallback", async 
   assert.equal(res.body.code, "UNKNOWN_MIRROR");
 });
 
+test("search handler: an overlong query is rejected", async () => {
+  const res = fakeRes();
+  await searchHandler(fakeReq({ query: { query: "x".repeat(257) } }), res);
+  assert.equal(res.statusCode, 400);
+  assert.match(res.body.error, /at most 256 characters/);
+});
+
+test("search handler: an unexpected error is a generic 500, not its message", async () => {
+  const original = globalThis.fetch;
+  const originalError = console.error;
+  globalThis.fetch = async () => ({
+    status: 200,
+    ok: true,
+    headers: { get: () => null },
+    text: async () => {
+      throw new Error("secret internals");
+    },
+  });
+  console.error = () => {};
+  try {
+    const res = fakeRes();
+    await searchHandler(fakeReq({ query: { query: "x" } }), res);
+    assert.equal(res.statusCode, 500);
+    assert.equal(res.body.error, "Internal server error");
+  } finally {
+    globalThis.fetch = original;
+    console.error = originalError;
+  }
+});
+
 // --- api/download.js ----------------------------------------------------
 
 test("download handler: a missing key is rejected", async () => {
@@ -63,7 +93,7 @@ test("download handler: a missing key is rejected", async () => {
     res
   );
   assert.equal(res.statusCode, 401);
-  assert.match(res.body.error, /Download key not set/);
+  assert.match(res.body.error, /Account secret key not set/);
 });
 
 test("download handler: a repeated md5 parameter is rejected, not a crash", async () => {

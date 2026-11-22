@@ -1,5 +1,6 @@
 import { fastDownload } from "../lib/annas.js";
 import { getBearerKey } from "./bearer.js";
+import { sendError } from "./errors.js";
 
 // Express turns a repeated query parameter (?md5=a&md5=b) into an array;
 // only a plain string is ever valid here.
@@ -8,7 +9,7 @@ const str = (v) => (typeof v === "string" ? v : "");
 export default async function handler(req, res) {
   const key = getBearerKey(req);
   if (!key) {
-    res.status(401).json({ error: "Download key not set — add it in Settings." });
+    res.status(401).json({ error: "Account secret key not set — add it in Settings." });
     return;
   }
 
@@ -24,6 +25,6 @@ export default async function handler(req, res) {
     const data = await fastDownload(md5, key, { tld });
     res.status(200).json(data);
   } catch (err) {
-    res.status(err.status || 502).json({ error: err.message, code: err.code });
+    sendError(res, err);
   }
 }
