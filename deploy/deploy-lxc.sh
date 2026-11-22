@@ -244,9 +244,11 @@ echo "node: $(node --version), npm: $(npm --version)"
 node -e 'const [a,b,c]=process.versions.node.split(".").map(Number); process.exit(a>24||(a===24&&(b>22||(b===22&&c>=1)))?0:1)' \
   || { echo "node $(node --version) is older than 24.22.1 (CVE-2026-111497)" >&2; exit 1; }
 
+# The app is owned by root and only readable by the service, which runs as
+# an unprivileged dynamic user and never needs to write to its install dir.
 rm -rf "$APP_DIR"
 mkdir -p "$APP_DIR"
-tar xzf /tmp/annas-app.tar.gz -C "$APP_DIR"
+tar xzf /tmp/annas-app.tar.gz -C "$APP_DIR" --no-same-owner
 
 cd "$APP_DIR"
 if [ -f package-lock.json ]; then
@@ -254,8 +256,18 @@ if [ -f package-lock.json ]; then
 else
   npm install --omit=dev --no-audit --no-fund
 fi
+chown -R root:root "$APP_DIR"
+chmod -R u=rwX,go=rX "$APP_DIR"
 
 install -m 0640 -o root -g root /tmp/annas-app.env "$ENV_FILE"
+
+# Binding below 1024 needs CAP_NET_BIND_SERVICE; grant only that, only then.
+PORT_VAL="$(sed -n 's/^PORT="\{0,1\}\([0-9][0-9]*\)"\{0,1\}$/\1/p' "$ENV_FILE" | tail -n 1)"
+CAPS="CapabilityBoundingSet="
+if [ -n "$PORT_VAL" ] && [ "$PORT_VAL" -lt 1024 ]; then
+  CAPS="CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+AmbientCapabilities=CAP_NET_BIND_SERVICE"
+fi
 
 cat > "/etc/systemd/system/${SERVICE}.service" <<UNIT
 [Unit]
@@ -267,16 +279,34 @@ Wants=network-online.target
 Type=simple
 WorkingDirectory=${APP_DIR}
 EnvironmentFile=${ENV_FILE}
-ExecStart=/usr/bin/node dev.mjs
+ExecStart=/usr/bin/node server.mjs
 Restart=on-failure
 RestartSec=3
+
+# Sandboxing: the app only reads ${APP_DIR} and listens on a port.
+DynamicUser=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+${CAPS}
 
 [Install]
 WantedBy=multi-user.target
 UNIT
 
 systemctl daemon-reload
-systemctl enable --now "${SERVICE}.service"
+systemctl enable "${SERVICE}.service"
+systemctl restart "${SERVICE}.service"
+
+# Catch a unit that starts and immediately dies (bad config, sandboxing
+# refused by the container) instead of reporting success.
+sleep 3
+if ! systemctl is-active --quiet "${SERVICE}.service"; then
+  echo "${SERVICE} failed to start:" >&2
+  journalctl -u "${SERVICE}.service" -n 40 --no-pager >&2 || true
+  exit 1
+fi
 PROVISION
 
 log "Copying files to the host…"
