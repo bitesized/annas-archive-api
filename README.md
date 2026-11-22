@@ -8,7 +8,7 @@ Both endpoints need your Anna's Archive account secret key, which you supply per
 request — searching requires it because Anna's Archive challenges anonymous
 requests. Nothing is stored server-side.
 
-Node 18+, no build step, no database.
+Node 20+, no build step, no database.
 
 ```
 ┌──────────────────────────────────────────────────────────┐

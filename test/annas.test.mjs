@@ -1,8 +1,8 @@
 /**
  * Offline tests for the networking plumbing in lib/annas.js: TLD resolution,
- * challenge detection, cookie parsing, login, and the re-login-after-a-
- * challenge path in search(). These stub globalThis.fetch so nothing here
- * touches the network.
+ * challenge detection, login, the session cache, fastDownload, and the
+ * re-login-after-a-challenge path in search(). These stub globalThis.fetch so
+ * nothing here touches the network.
  */
 
 import { test } from "node:test";
@@ -11,7 +11,6 @@ import {
   BASE_URL,
   resolveBaseUrl,
   isChallenge,
-  readSetCookies,
   login,
   search,
   fastDownload,
@@ -37,7 +36,7 @@ function stubFetch(responses) {
 }
 
 /** A minimal stand-in for the fetch Response shape the code actually reads. */
-function fakeResponse({ status = 200, headers = {}, getSetCookie, body = "" } = {}) {
+function fakeResponse({ status = 200, headers = {}, getSetCookie = [], body = "" } = {}) {
   return {
     status,
     ok: status >= 200 && status < 300,
@@ -49,7 +48,7 @@ function fakeResponse({ status = 200, headers = {}, getSetCookie, body = "" } = 
         }
         return null;
       },
-      ...(getSetCookie ? { getSetCookie: () => getSetCookie } : {}),
+      getSetCookie: () => getSetCookie,
     },
     async json() {
       return JSON.parse(body || "null");
@@ -115,29 +114,6 @@ test("isChallenge ignores a redirect without check=1", () => {
 
 test("isChallenge ignores a normal 200", () => {
   assert.equal(isChallenge(fakeResponse({ status: 200 })), false);
-});
-
-// --- readSetCookies -------------------------------------------------------
-
-test("readSetCookies prefers getSetCookie() when the runtime has it", () => {
-  const resp = fakeResponse({ getSetCookie: ["a=1", "b=2"] });
-  assert.deepEqual(readSetCookies(resp), ["a=1", "b=2"]);
-});
-
-test("readSetCookies splits the joined header without breaking on a comma inside Expires", () => {
-  const raw =
-    "aa_account_id2=abc; Path=/; Expires=Wed, 21 Oct 2026 07:28:00 GMT, " +
-    "other=xyz; Path=/";
-  const resp = fakeResponse({ headers: { "set-cookie": raw } });
-  const cookies = readSetCookies(resp);
-  assert.equal(cookies.length, 2);
-  assert.ok(cookies[0].startsWith("aa_account_id2=abc"));
-  // The split point doesn't consume the comma's trailing whitespace.
-  assert.ok(cookies[1].trim().startsWith("other=xyz"));
-});
-
-test("readSetCookies returns an empty list with no Set-Cookie header", () => {
-  assert.deepEqual(readSetCookies(fakeResponse({})), []);
 });
 
 // --- login ------------------------------------------------------------
