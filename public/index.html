@@ -502,6 +502,11 @@
         localStorage.removeItem(DL_KEY_STORAGE);
       }
       updateKeyState();
+      // Any "Set key in ⚙" buttons left over from before the key existed go
+      // back to a plain Download button.
+      if (value) {
+        for (const b of resultsEl.querySelectorAll(".dl-btn.error")) resetDownloadButton(b);
+      }
     }
 
     updateKeyState();
@@ -512,6 +517,41 @@
     document.getElementById("search-form").addEventListener("submit", doSearch);
     document.getElementById("settings-toggle").addEventListener("click", toggleSettings);
     document.getElementById("dl-key-save").addEventListener("click", saveKey);
+    // The key field isn't in a form (on purpose — see the password-manager
+    // note in the markup), so Enter has to be wired up by hand.
+    document.getElementById("dl-key").addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.isComposing) {
+        e.preventDefault();
+        saveKey();
+      }
+    });
+    // A different result count means a different fetch, so re-run the last
+    // search rather than leaving the old count on screen.
+    document.getElementById("limit").addEventListener("change", () => {
+      if (lastQuery) {
+        queryInput.value = lastQuery;
+        doSearch();
+      }
+    });
+
+    /**
+     * fetch() and parse a JSON body. A reverse proxy in front of the server
+     * answers a dead backend with an HTML 502 page, and res.json() on that
+     * throws "Unexpected token <" — so check the content type first and fall
+     * back to an `HTTP <status>` message the user can make sense of.
+     */
+    async function fetchJson(url, options) {
+      const res = await fetch(url, options);
+      const type = res.headers.get("content-type") || "";
+      if (!type.includes("json")) throw new Error(`HTTP ${res.status}`);
+      let data;
+      try {
+        data = await res.json();
+      } catch {
+        throw new Error(`HTTP ${res.status}`);
+      }
+      return { res, data: data ?? {} };
+    }
 
     async function doSearch(event) {
       if (event) event.preventDefault();
@@ -532,10 +572,9 @@
         // The key is optional but signed-in searches skip the upstream's bot
         // check, so send it when we have one.
         const key = getKey();
-        const res = await fetch(`/api/search?${params}`, {
+        const { res, data } = await fetchJson(`/api/search?${params}`, {
           headers: key ? { Authorization: `Bearer ${key}` } : {},
         });
-        const data = await res.json();
 
         if (!res.ok) {
           // A bot check or a rejected key is fixable in Settings — open it.
@@ -543,12 +582,13 @@
             const panel = document.getElementById("settings");
             if (panel.hidden) toggleSettings();
           }
-          throw new Error(data.error || "Request failed");
+          throw new Error(data.error || `HTTP ${res.status}`);
         }
 
         const items = data?.results ?? [];
         const total = data?.count ?? items.length;
 
+        lastQuery = query;
         lastResults = items;
         lastTotal = total;
         populateTypes(items);
@@ -571,6 +611,7 @@
     // the page: Anna's Archive only exposes its own ordering upstream, and the
     // download counts aren't in the search HTML at all (we fetch them per
     // result), so there is nothing to sort by until the page has come back.
+    let lastQuery = "";
     let lastResults = [];
     let lastTotal = 0;
 
@@ -677,10 +718,7 @@
 
       const md5 = book.md5 || book.url?.match(/\/md5\/([a-f0-9]+)/i)?.[1];
       const dlBtn = md5
-        ? `<button type="button" class="dl-btn" data-md5="${esc(md5)}" title="Fast download">
-            <svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor"><path d="M8 12l-5-5h3V2h4v5h3L8 12z"/><rect x="2" y="13" width="12" height="2"/></svg>
-            Download
-           </button>`
+        ? `<button type="button" class="dl-btn" data-md5="${esc(md5)}" title="Fast download">${DL_ICON} Download</button>`
         : "";
 
       return `
@@ -702,30 +740,59 @@
         btn.textContent = "Set key in ⚙";
         const panel = document.getElementById("settings");
         if (panel.hidden) toggleSettings();
-        setTimeout(() => { btn.disabled = false; }, 0);
         return;
       }
+
+      // Open the tab now, while we're still inside the click. Opening it after
+      // the await below no longer counts as user-initiated, and popup
+      // blockers swallow it. It's pointed at the real URL once that arrives.
+      const win = window.open("", "_blank");
+      if (win) win.opener = null;
+
       btn.disabled = true;
+      btn.className = "dl-btn";
       btn.textContent = "…";
       try {
         const params = new URLSearchParams({ md5 });
         const tld = getTld();
         if (tld) params.set("tld", tld);
-        const res = await fetch(`/api/download?${params}`, {
+        const { res, data } = await fetchJson(`/api/download?${params}`, {
           headers: { Authorization: `Bearer ${key}` },
         });
-        const data = await res.json();
-        if (!res.ok || !data.download_url) {
-          throw new Error(data.error || "No download URL");
+        if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+
+        // Only ever navigate to a web URL — never javascript:, data: and the like.
+        let url;
+        try {
+          url = new URL(data.download_url);
+        } catch {
+          throw new Error("No download URL");
         }
-        window.open(data.download_url, "_blank", "noopener");
-        btn.innerHTML = `<svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor"><path d="M8 12l-5-5h3V2h4v5h3L8 12z"/><rect x="2" y="13" width="12" height="2"/></svg> Download`;
+        if (url.protocol !== "https:" && url.protocol !== "http:") {
+          throw new Error("Bad download URL");
+        }
+
+        if (win && !win.closed) {
+          win.location.href = url.href;
+        } else {
+          // Blocked anyway, or closed by the user while we waited.
+          window.open(url.href, "_blank", "noopener");
+        }
+        resetDownloadButton(btn);
       } catch (err) {
+        if (win && !win.closed) win.close();
         btn.className = "dl-btn error";
         btn.textContent = err.message.length < 30 ? err.message : "Error";
       } finally {
         btn.disabled = false;
       }
+    }
+
+    const DL_ICON = `<svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 12l-5-5h3V2h4v5h3L8 12z"/><rect x="2" y="13" width="12" height="2"/></svg>`;
+
+    function resetDownloadButton(b) {
+      b.className = "dl-btn";
+      b.innerHTML = `${DL_ICON} Download`;
     }
 
     // One delegated listener for every card's download button. The md5 rides
