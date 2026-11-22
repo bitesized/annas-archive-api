@@ -329,11 +329,17 @@ SSH "pct exec $VMID -- rm -f /tmp/annas-app.tar.gz /tmp/annas-app.env /tmp/provi
 # ---------------------------------------------------------------------------
 # 6. Smoke test
 # ---------------------------------------------------------------------------
-log "Smoke-testing http://$CT_IP:$APP_PORT/ …"
-if SSH "curl -fsS -m 8 -o /dev/null http://$CT_IP:$APP_PORT/"; then
-  STATUS="responding"
+# Run from the Proxmox host, so it also exercises the container's network.
+# /api/health answers 200 with {"ok":true,...} whenever the process is up.
+HEALTH_URL="http://$CT_IP:$APP_PORT/api/health"
+log "Smoke-testing $HEALTH_URL …"
+HEALTH_BODY="$(SSH "curl -fsS -m 8 --retry 5 --retry-connrefused --retry-delay 2 '$HEALTH_URL'" 2>/dev/null)" || HEALTH_BODY=""
+if printf '%s' "$HEALTH_BODY" | tr -d '\r\n' | grep -Eq '^[[:space:]]*\{.*"ok"[[:space:]]*:[[:space:]]*true'; then
+  STATUS="healthy"
+elif [ -n "$HEALTH_BODY" ]; then
+  STATUS="UNEXPECTED response from /api/health: $(printf '%s' "$HEALTH_BODY" | head -c 200)"
 else
-  STATUS="NOT responding yet (service may still be starting)"
+  STATUS="NOT responding (check: ssh $PVE_HOST \"pct exec $VMID -- journalctl -u $SERVICE -n 50\")"
 fi
 
 cat <<SUMMARY
@@ -347,7 +353,7 @@ cat <<SUMMARY
  network       : DHCP on ${BRIDGE}
  container IP  : $CT_IP
  app URL       : http://$CT_IP:$APP_PORT
- http check    : $STATUS
+ health check  : $STATUS
 ------------------------------------------------------------
  Manage: ssh $PVE_HOST "pct exec $VMID -- systemctl status $SERVICE"
  Console: ssh $PVE_HOST "pct enter $VMID"
