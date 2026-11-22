@@ -298,7 +298,7 @@ Anna's Archive runs the same site across several TLDs. Set one globally with
 swaps the final label of `ANNAS_BASE_URL`'s host, so `gd` → `annas-archive.gd`.
 A leading dot is fine.
 
-Only TLDs on an allowlist are accepted — `gd`, `gs`, `se`, `pk` and `gl` by
+Only TLDs on an allowlist are accepted — `gd`, `pk` and `gl` by
 default, plus whatever `ANNAS_BASE_URL` itself uses. Anything else is a `400`
 (`code: "UNKNOWN_MIRROR"`) rather than a silent fallback, so a typo can't send
 your key somewhere unexpected and a value like `local` can't point the server
@@ -322,7 +322,7 @@ at a host on your own network. Change the list with `ANNAS_ALLOWED_TLDS`.
 | ----------------------- | -------------------------- | ------- |
 | `PORT`                  | `3000`                     | Server port. |
 | `ANNAS_BASE_URL`        | `https://annas-archive.gd` | Default mirror — see the warning above. Must be `https://`; the server refuses to start otherwise. |
-| `ANNAS_ALLOWED_TLDS`    | `gd,gs,se,pk,gl`           | Comma-separated mirror TLDs a request may pick with `tld`. |
+| `ANNAS_ALLOWED_TLDS`    | `gd,pk,gl`                 | Comma-separated mirror TLDs a request may pick with `tld`. |
 | `RATE_LIMIT_PER_MINUTE` | `60`                       | Requests per client IP per minute to `/api/search` and `/api/download`. `0` disables it. |
 | `TRUST_PROXY`           | unset                      | Express `trust proxy` setting — a hop count (`1`), `loopback`, or an address list. Set it behind a reverse proxy so the rate limit sees real client IPs. |
 

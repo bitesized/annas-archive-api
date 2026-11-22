@@ -67,8 +67,8 @@ test("resolveBaseUrl falls back to BASE_URL with no tld", () => {
 });
 
 test("resolveBaseUrl swaps the TLD onto the configured host", () => {
-  assert.equal(resolveBaseUrl("gs"), "https://annas-archive.gs");
-  assert.equal(resolveBaseUrl(".se"), "https://annas-archive.se");
+  assert.equal(resolveBaseUrl("pk"), "https://annas-archive.pk");
+  assert.equal(resolveBaseUrl(".gl"), "https://annas-archive.gl");
 });
 
 test("resolveBaseUrl rejects a malformed TLD instead of falling back", () => {
@@ -81,8 +81,9 @@ test("resolveBaseUrl rejects a malformed TLD instead of falling back", () => {
 });
 
 test("resolveBaseUrl rejects a TLD that isn't on the allowlist", () => {
-  // These would resolve to hosts on a local network, and the key is posted there.
-  for (const tld of ["local", "lan", "internal", "li"]) {
+  // Local-network names, and mirrors dropped from the default list. The key is
+  // posted to whichever host this resolves to.
+  for (const tld of ["local", "lan", "internal", "li", "gs", "se"]) {
     assert.throws(
       () => resolveBaseUrl(tld),
       (err) => err.status === 400 && err.code === "UNKNOWN_MIRROR"

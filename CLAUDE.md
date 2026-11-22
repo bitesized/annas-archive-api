@@ -61,7 +61,7 @@ them — see `isChallenge()`.
 | -------------------- | -------------------------- | ----------------------------------------- |
 | `PORT`               | `3000`                     | Dev server port                           |
 | `ANNAS_BASE_URL`     | `https://annas-archive.gd` | Upstream mirror                           |
-| `ANNAS_ALLOWED_TLDS` | `gd,gs,se,pk,gl`           | Mirror TLDs a request may select          |
+| `ANNAS_ALLOWED_TLDS` | `gd,pk,gl`                 | Mirror TLDs a request may select          |
 | `RATE_LIMIT_PER_MINUTE` | `60`                    | Per-IP limit on search/download; 0 = off  |
 | `TRUST_PROXY`        | unset                      | Express `trust proxy` (behind a proxy)    |
 
