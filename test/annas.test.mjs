@@ -14,6 +14,7 @@ import {
   readSetCookies,
   login,
   search,
+  fastDownload,
 } from "../lib/annas.js";
 
 /** Install a queue of canned responses on globalThis.fetch; call .restore(). */
@@ -249,4 +250,65 @@ test("a rejected key is remembered instead of logging in again", async () => {
   } finally {
     stub.restore();
   }
+});
+
+// --- fastDownload ------------------------------------------------------------
+
+const MD5 = "d".repeat(32);
+
+async function fastDownloadWith(resp) {
+  const stub = stubFetch([resp]);
+  try {
+    return await fastDownload(MD5, "some-key");
+  } finally {
+    stub.restore();
+  }
+}
+
+test("fastDownload passes a normal response through", async () => {
+  const data = await fastDownloadWith(
+    fakeResponse({ body: JSON.stringify({ download_url: "https://dl.example/f.epub" }) })
+  );
+  assert.equal(data.download_url, "https://dl.example/f.epub");
+});
+
+test("fastDownload treats an HTML 200 as an upstream error, not success", async () => {
+  await assert.rejects(
+    () => fastDownloadWith(fakeResponse({ body: "<html>challenge</html>" })),
+    (err) => err.status === 502 && /not JSON/.test(err.message)
+  );
+});
+
+test("fastDownload survives a JSON null body", async () => {
+  await assert.rejects(
+    () => fastDownloadWith(fakeResponse({ status: 500, body: "null" })),
+    (err) => err.status === 500 && err.message === "HTTP 500"
+  );
+  await assert.rejects(
+    () => fastDownloadWith(fakeResponse({ body: "null" })),
+    (err) => err.status === 502
+  );
+});
+
+test("fastDownload reports a missing download_url", async () => {
+  await assert.rejects(
+    () => fastDownloadWith(fakeResponse({ body: "{}" })),
+    (err) => err.status === 502 && /no download URL/.test(err.message)
+  );
+});
+
+test("fastDownload rejects a non-http(s) download_url", async () => {
+  for (const url of ["javascript:alert(1)", "data:text/html,x", "not a url"]) {
+    await assert.rejects(
+      () => fastDownloadWith(fakeResponse({ body: JSON.stringify({ download_url: url }) })),
+      (err) => err.status === 502 && /invalid download URL/.test(err.message)
+    );
+  }
+});
+
+test("fastDownload passes an upstream error status and message through", async () => {
+  await assert.rejects(
+    () => fastDownloadWith(fakeResponse({ status: 403, body: '{"error":"Invalid key"}' })),
+    (err) => err.status === 403 && err.message === "Invalid key"
+  );
 });
