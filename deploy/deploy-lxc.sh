@@ -65,6 +65,7 @@ TAGS="annas-archive"
 
 APP_DIR="/opt/annas-archive-api"
 SERVICE="annas-archive-api"
+ENV_FILE="/etc/annas-archive-api.env"
 
 usage() { awk 'NR>=2 && /^set -euo/{exit} NR>=2{sub(/^# ?/,"");print}' "$0"; exit "${1:-0}"; }
 
@@ -101,6 +102,21 @@ die()  { printf '\033[1;31mERROR:\033[0m %s\n' "$*" >&2; exit 1; }
 
 # Auth comes from ssh-agent / ~/.ssh/config — no passwords anywhere here.
 SSH() { ssh -o StrictHostKeyChecking=accept-new "$PVE_HOST" "$@"; }
+
+# One KEY="value" line for a systemd EnvironmentFile. Inside double quotes
+# systemd takes \" \\ \$ \` literally, and the same escapes are valid bash, so
+# the file can also be sourced by hand. `%` needs no escaping here (it is
+# only a specifier inside the unit file itself), which is why settings live
+# in an EnvironmentFile and not in Environment= lines.
+env_line() {
+  local key="$1" val="$2"
+  case "$val" in *$'\n'*|*$'\r'*) die "$key must not contain a newline." ;; esac
+  val="${val//\\/\\\\}"; val="${val//\"/\\\"}"; val="${val//\$/\\\$}"; val="${val//\`/\\\`}"
+  printf '%s="%s"\n' "$key" "$val"
+}
+
+case "$APP_PORT" in ''|*[!0-9]*) die "--port must be a number (got '$APP_PORT')." ;; esac
+[ "$APP_PORT" -ge 1 ] && [ "$APP_PORT" -le 65535 ] || die "--port must be 1-65535."
 
 # ---------------------------------------------------------------------------
 # Prompt for the container root password (before any network activity)
@@ -198,6 +214,15 @@ TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
 log "Packaging HEAD ($(git -C "$PROJECT_ROOT" rev-parse --short HEAD))…"
 git -C "$PROJECT_ROOT" archive --format=tar.gz -o "$TMP/annas-app.tar.gz" HEAD
 
+# App settings, built here so no value has to survive ssh/pct shell quoting.
+{
+  echo "# annas-archive-api settings (written by deploy-lxc.sh)."
+  echo "# Edit, then: systemctl restart $SERVICE"
+  env_line PORT "$APP_PORT"
+  env_line ANNAS_BASE_URL "$ANNAS_BASE_URL"
+  env_line NODE_ENV production
+} > "$TMP/annas-app.env"
+
 cat > "$TMP/provision.sh" <<'PROVISION'
 #!/bin/bash
 set -euo pipefail
@@ -230,6 +255,8 @@ else
   npm install --omit=dev --no-audit --no-fund
 fi
 
+install -m 0640 -o root -g root /tmp/annas-app.env "$ENV_FILE"
+
 cat > "/etc/systemd/system/${SERVICE}.service" <<UNIT
 [Unit]
 Description=annas-archive-api
@@ -239,9 +266,7 @@ Wants=network-online.target
 [Service]
 Type=simple
 WorkingDirectory=${APP_DIR}
-Environment=PORT=${APP_PORT}
-Environment=ANNAS_BASE_URL=${ANNAS_BASE_URL}
-Environment=NODE_ENV=production
+EnvironmentFile=${ENV_FILE}
 ExecStart=/usr/bin/node dev.mjs
 Restart=on-failure
 RestartSec=3
@@ -255,21 +280,21 @@ systemctl enable --now "${SERVICE}.service"
 PROVISION
 
 log "Copying files to the host…"
-scp -q -o StrictHostKeyChecking=accept-new "$TMP/annas-app.tar.gz" "$TMP/provision.sh" "$PVE_HOST:/tmp/"
+scp -q -o StrictHostKeyChecking=accept-new "$TMP/annas-app.tar.gz" "$TMP/annas-app.env" "$TMP/provision.sh" "$PVE_HOST:/tmp/"
 
 log "Pushing files into the container…"
-SSH "pct push $VMID /tmp/annas-app.tar.gz /tmp/annas-app.tar.gz && pct push $VMID /tmp/provision.sh /tmp/provision.sh"
+SSH "for f in annas-app.tar.gz annas-app.env provision.sh; do pct push $VMID /tmp/\$f /tmp/\$f || exit 1; done"
 
 # ---------------------------------------------------------------------------
 # 5. Provision inside the container (Node + app + systemd service)
 # ---------------------------------------------------------------------------
 log "Provisioning inside the container (this pulls Node + npm deps)…"
 SSH "pct exec $VMID -- env \
-      APP_DIR='$APP_DIR' APP_PORT='$APP_PORT' SERVICE='$SERVICE' \
-      ANNAS_BASE_URL='$ANNAS_BASE_URL' \
+      APP_DIR='$APP_DIR' SERVICE='$SERVICE' ENV_FILE='$ENV_FILE' \
       bash /tmp/provision.sh"
 
-SSH "rm -f /tmp/annas-app.tar.gz /tmp/provision.sh" || true
+SSH "rm -f /tmp/annas-app.tar.gz /tmp/annas-app.env /tmp/provision.sh" || true
+SSH "pct exec $VMID -- rm -f /tmp/annas-app.tar.gz /tmp/annas-app.env /tmp/provision.sh" || true
 
 # ---------------------------------------------------------------------------
 # 6. Smoke test
