@@ -167,7 +167,7 @@ test("login reports a rejected key when no cookie comes back", async () => {
       () => login(BASE_URL, "bad-key"),
       (err) => {
         assert.equal(err.status, 401);
-        assert.match(err.message, /rejected the download key/);
+        assert.match(err.message, /rejected the account secret key/);
         return true;
       }
     );
@@ -210,6 +210,42 @@ test("search logs in again after a challenge and succeeds on retry", async () =>
     assert.ok(stub.calls[1].url.includes("/search"), "second call hits the search page");
     assert.ok(stub.calls[2].url.includes("/account/"), "third call logs in again");
     assert.ok(stub.calls[3].url.includes("/search"), "fourth call retries the search page");
+  } finally {
+    stub.restore();
+  }
+});
+
+// --- search(): session cache ----------------------------------------------
+
+test("concurrent first searches with the same key share one login", async () => {
+  const key = `shared-login-key-${Math.random()}`;
+  const stub = stubFetch([
+    fakeResponse({ status: 200, getSetCookie: ["aa_account_id2=one"] }),
+    fakeResponse({ status: 200, body: "<html></html>" }),
+  ]);
+  try {
+    await Promise.all([
+      search("a", { key, includeDownloads: false }),
+      search("b", { key, includeDownloads: false }),
+    ]);
+    const logins = stub.calls.filter((c) => c.url.includes("/account/"));
+    assert.equal(logins.length, 1);
+  } finally {
+    stub.restore();
+  }
+});
+
+test("a rejected key is remembered instead of logging in again", async () => {
+  const key = `rejected-key-${Math.random()}`;
+  const stub = stubFetch([fakeResponse({ status: 200, getSetCookie: [] })]);
+  try {
+    for (let i = 0; i < 2; i++) {
+      await assert.rejects(
+        () => search("x", { key, includeDownloads: false }),
+        (err) => err.code === "BAD_KEY"
+      );
+    }
+    assert.equal(stub.calls.length, 1);
   } finally {
     stub.restore();
   }
