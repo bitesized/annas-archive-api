@@ -380,7 +380,7 @@
     <p>Search by title, author, ISBN, DOI, or MD5</p>
   </header>
 
-  <form class="search-bar" id="search-form" role="search" autocomplete="off" onsubmit="doSearch(event)">
+  <form class="search-bar" id="search-form" role="search" autocomplete="off">
     <input type="search" id="query" name="q" enterkeyhint="search"
            placeholder="e.g. Clean Code, Robert Martin, 978-0-13-235088-4"
            autocomplete="off" spellcheck="false"
@@ -409,7 +409,7 @@
       <option value="author">Author A–Z</option>
       <option value="format">File type</option>
     </select>
-    <button id="settings-toggle" class="settings-toggle" onclick="toggleSettings()" title="Settings">⚙ Settings</button>
+    <button id="settings-toggle" class="settings-toggle" type="button" title="Settings">⚙ Settings</button>
   </div>
 
   <div id="settings" class="settings" hidden>
@@ -418,7 +418,7 @@
       <input type="text" id="dl-key" class="masked" placeholder="Paste your fast-download key"
              autocomplete="off" spellcheck="false" autocapitalize="off"
              data-1p-ignore data-lpignore="true" data-bwignore="true" data-form-type="other" />
-      <button id="dl-key-save" onclick="saveKey()">Save</button>
+      <button type="button" id="dl-key-save">Save</button>
     </div>
     <p class="settings-hint">Stored locally in your browser and sent to your own server only. Needed for searches as well as downloads — signed-in searches skip Anna's Archive's bot check. <span id="key-state"></span></p>
 
@@ -505,6 +505,13 @@
     }
 
     updateKeyState();
+
+    // No inline event handlers anywhere on this page: the server sends a CSP
+    // that only allows this one hashed inline script block, which blocks
+    // inline handler attributes. Everything is wired up here instead.
+    document.getElementById("search-form").addEventListener("submit", doSearch);
+    document.getElementById("settings-toggle").addEventListener("click", toggleSettings);
+    document.getElementById("dl-key-save").addEventListener("click", saveKey);
 
     async function doSearch(event) {
       if (event) event.preventDefault();
@@ -654,7 +661,7 @@
 
     function bookCard(book) {
       const cover = book.cover_url
-        ? `<img src="${esc(book.cover_url)}" alt="" loading="lazy" onerror="this.parentElement.innerHTML='<div class=cover-placeholder>📖</div>'">`
+        ? `<img src="${esc(book.cover_url)}" alt="" loading="lazy" referrerpolicy="no-referrer">`
         : `<div class="cover-placeholder">📖</div>`;
 
       // Only the four formats with their own colour get their own class; the
@@ -670,7 +677,7 @@
 
       const md5 = book.md5 || book.url?.match(/\/md5\/([a-f0-9]+)/i)?.[1];
       const dlBtn = md5
-        ? `<button class="dl-btn" onclick="handleDownload(event, '${esc(md5)}', this)" title="Fast download">
+        ? `<button type="button" class="dl-btn" data-md5="${esc(md5)}" title="Fast download">
             <svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor"><path d="M8 12l-5-5h3V2h4v5h3L8 12z"/><rect x="2" y="13" width="12" height="2"/></svg>
             Download
            </button>`
@@ -688,9 +695,7 @@
         </a>`;
     }
 
-    async function handleDownload(e, md5, btn) {
-      e.preventDefault();
-      e.stopPropagation();
+    async function handleDownload(md5, btn) {
       const key = getKey();
       if (!key) {
         btn.className = "dl-btn error";
@@ -722,6 +727,25 @@
         btn.disabled = false;
       }
     }
+
+    // One delegated listener for every card's download button. The md5 rides
+    // in a data attribute rather than being spliced into JS source.
+    resultsEl.addEventListener("click", (e) => {
+      const dl = e.target.closest(".dl-btn");
+      if (!dl || !resultsEl.contains(dl)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (dl.disabled) return;
+      handleDownload(dl.dataset.md5, dl);
+    });
+
+    // A cover that fails to load is swapped for the placeholder. `error` does
+    // not bubble, so listen in the capture phase.
+    resultsEl.addEventListener("error", (e) => {
+      const img = e.target;
+      if (!(img instanceof HTMLImageElement) || !img.parentElement) return;
+      img.parentElement.innerHTML = '<div class="cover-placeholder">📖</div>';
+    }, true);
 
     function esc(str) {
       return String(str)
