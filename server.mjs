@@ -9,6 +9,7 @@ import { fileURLToPath } from "url";
 import { dirname, join } from "path";
 import searchHandler from "./api/search.js";
 import downloadHandler from "./api/download.js";
+import healthHandler from "./api/health.js";
 import { rateLimit } from "./lib/http.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -29,6 +30,7 @@ const limited = rateLimit({
 });
 app.get("/api/search", limited, searchHandler);
 app.get("/api/download", limited, downloadHandler);
+app.get("/api/health", healthHandler);
 app.use("/api", (req, res) => res.status(404).json({ error: "Not found" }));
 app.use(express.static(publicDir));
 
