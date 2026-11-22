@@ -112,10 +112,17 @@ unset CT_ROOT_PASS2
 # ---------------------------------------------------------------------------
 # 0. Preflight
 # ---------------------------------------------------------------------------
-for bin in ssh scp tar; do
+for bin in ssh scp git; do
   command -v "$bin" >/dev/null 2>&1 || die "'$bin' is required but not installed."
 done
-[ -f "$PROJECT_ROOT/dev.mjs" ] || die "Can't find project root (dev.mjs missing at $PROJECT_ROOT)."
+git -C "$PROJECT_ROOT" rev-parse --verify -q HEAD >/dev/null \
+  || die "$PROJECT_ROOT is not a git checkout with a commit (the bundle is built from HEAD)."
+git -C "$PROJECT_ROOT" cat-file -e HEAD:server.mjs 2>/dev/null \
+  || die "server.mjs is not committed at HEAD in $PROJECT_ROOT."
+if [ -n "$(git -C "$PROJECT_ROOT" status --porcelain)" ]; then
+  printf '\033[1;33mWARNING:\033[0m working tree has uncommitted or untracked changes; only HEAD (%s) will be deployed.\n' \
+    "$(git -C "$PROJECT_ROOT" rev-parse --short HEAD)" >&2
+fi
 
 log "Checking SSH access to '$PVE_HOST' (via ssh-agent / ssh config)…"
 SSH true 2>/dev/null || die "Cannot SSH to '$PVE_HOST'. Ensure your key is loaded (ssh-add -l) and the host alias resolves."
@@ -165,12 +172,13 @@ CT_IP="$(SSH "for i in \$(seq 1 30); do ip=\$(pct exec $VMID -- ip -4 -o addr sh
 log "Container IP: $CT_IP"
 
 # ---------------------------------------------------------------------------
-# 4. Bundle the project (working tree, minus node_modules/.git) and push it in
+# 4. Bundle the committed project (HEAD only) and push it in
 # ---------------------------------------------------------------------------
+# Built with `git archive`, so untracked files in the checkout (.env, editor
+# and agent settings, stray tarballs) can never end up on the server.
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
-log "Packaging project…"
-tar czf "$TMP/annas-app.tar.gz" -C "$PROJECT_ROOT" \
-    --exclude='./node_modules' --exclude='./.git' --exclude='./*.tar.gz' .
+log "Packaging HEAD ($(git -C "$PROJECT_ROOT" rev-parse --short HEAD))…"
+git -C "$PROJECT_ROOT" archive --format=tar.gz -o "$TMP/annas-app.tar.gz" HEAD
 
 cat > "$TMP/provision.sh" <<'PROVISION'
 #!/bin/bash
