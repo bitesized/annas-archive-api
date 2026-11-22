@@ -144,12 +144,27 @@
 
     .settings-row input:focus { border-color: #5b6aff; }
 
-    /* Masks the download key without using <input type="password">, which is
+    /* Masks the secret key without using <input type="password">, which is
        what makes password managers treat this page as a login form. */
     .masked {
       -webkit-text-security: disc;
       text-security: disc;
     }
+
+    /* Browsers without text-security would show the key in clear. Hide the
+       glyphs outright there instead; the Show button reveals them. */
+    @supports not (-webkit-text-security: disc) {
+      .masked { color: transparent !important; caret-color: #e8e8f0; }
+    }
+
+    .settings-row button.secondary {
+      background: transparent;
+      border: 1px solid #2a2a38;
+      color: #aaa;
+      font-weight: 500;
+    }
+
+    .settings-row button.secondary:hover { border-color: #5b6aff; color: #cdd2ff; background: transparent; }
 
     .settings-row button {
       padding: 0.55rem 1.1rem;
@@ -242,17 +257,16 @@
       display: flex;
       flex-direction: column;
       transition: transform 0.15s, border-color 0.15s;
-      cursor: pointer;
-      text-decoration: none;
-      color: inherit;
     }
 
-    .book-card:hover {
+    .book-card:hover,
+    .book-card:focus-within {
       transform: translateY(-3px);
       border-color: #5b6aff;
     }
 
     .cover-wrap {
+      display: block;
       aspect-ratio: 2/3;
       background: #111118;
       overflow: hidden;
@@ -292,7 +306,11 @@
       -webkit-box-orient: vertical;
       overflow: hidden;
       color: #e8e8f0;
+      text-decoration: none;
     }
+
+    .book-title:hover { text-decoration: underline; }
+    .book-title:focus-visible { outline: 2px solid #5b6aff; outline-offset: 2px; }
 
     .book-author {
       font-size: 0.75rem;
@@ -413,11 +431,15 @@
   </div>
 
   <div id="settings" class="settings" hidden>
-    <label for="dl-key">Anna's Archive download key</label>
+    <label for="dl-key">Anna's Archive account secret key</label>
+    <!-- Deliberately type="text" plus a CSS mask, not type="password": a
+         password field makes password managers treat the whole page as a
+         login form and hijack Enter in the search box. -->
     <div class="settings-row">
-      <input type="text" id="dl-key" class="masked" placeholder="Paste your fast-download key"
+      <input type="text" id="dl-key" class="masked" placeholder="Paste your account secret key"
              autocomplete="off" spellcheck="false" autocapitalize="off"
              data-1p-ignore data-lpignore="true" data-bwignore="true" data-form-type="other" />
+      <button type="button" id="dl-key-reveal" class="secondary" aria-controls="dl-key" aria-pressed="false">Show</button>
       <button type="button" id="dl-key-save">Save</button>
     </div>
     <p class="settings-hint">Stored locally in your browser and sent to your own server only. Needed for searches as well as downloads — signed-in searches skip Anna's Archive's bot check. <span id="key-state"></span></p>
@@ -436,7 +458,7 @@
       <option value=".gl"></option>
     </datalist>
     <p class="settings-hint">Leave blank to use the server's default mirror. Anna's Archive rotates its domains, so the suggestions above go stale — check the current list on the <a href="https://en.wikipedia.org/wiki/Anna%27s_Archive" target="_blank" rel="noopener noreferrer">Anna's Archive Wikipedia page</a> before changing this.</p>
-    <p class="settings-warning"><span aria-hidden="true">&#9888;</span> <span><strong>Your download key is sent to whichever mirror you set here.</strong> A mistyped, outdated, or squatted domain will receive it in the request URL. Retired mirrors do get re-registered by third parties &mdash; <code>annas-archive.li</code> now resolves to a domain-parking page rather than Anna's Archive.</span></p>
+    <p class="settings-warning"><span aria-hidden="true">&#9888;</span> <span><strong>Your account secret key is sent to whichever mirror you set here.</strong> A mistyped, outdated, or squatted domain will receive it in the request URL. Retired mirrors do get re-registered by third parties &mdash; <code>annas-archive.li</code> now resolves to a domain-parking page rather than Anna's Archive.</span></p>
   </div>
 
   <div id="status"></div>
@@ -451,7 +473,7 @@
     const typeSelect = document.getElementById("type");
 
     // --- Mirror (TLD) selection, persisted locally. Lives in the Settings
-    // panel because the download key is sent to whichever mirror is set here.
+    // panel because the secret key is sent to whichever mirror is set here.
     // Free-text with a few suggested TLDs (see the datalist); anything the
     // user types is accepted.
     const TLD_STORAGE = "annasTld";
@@ -467,7 +489,9 @@
       return tldInput.value.trim().replace(/^\.+/, "").toLowerCase();
     }
 
-    // --- Download key management (stored locally, never on the server's disk) ---
+    // --- Account secret key (stored locally, never on the server's disk). Used
+    // to sign in for searches and for fast downloads. The storage name predates
+    // that and is kept so existing saved keys still load.
     const DL_KEY_STORAGE = "annasDownloadKey";
 
     function getKey() {
@@ -491,7 +515,19 @@
       if (!panel.hidden) {
         document.getElementById("dl-key").value = getKey();
         updateKeyState();
+      } else {
+        setKeyRevealed(false);
       }
+    }
+
+    /** Show or mask the secret key field. */
+    function setKeyRevealed(reveal) {
+      const input = document.getElementById("dl-key");
+      const toggle = document.getElementById("dl-key-reveal");
+      input.classList.toggle("masked", !reveal);
+      toggle.textContent = reveal ? "Hide" : "Show";
+      toggle.setAttribute("aria-pressed", String(reveal));
+      toggle.setAttribute("aria-label", reveal ? "Hide secret key" : "Show secret key");
     }
 
     function saveKey() {
@@ -517,6 +553,9 @@
     document.getElementById("search-form").addEventListener("submit", doSearch);
     document.getElementById("settings-toggle").addEventListener("click", toggleSettings);
     document.getElementById("dl-key-save").addEventListener("click", saveKey);
+    document.getElementById("dl-key-reveal").addEventListener("click", () => {
+      setKeyRevealed(document.getElementById("dl-key").classList.contains("masked"));
+    });
     // The key field isn't in a form (on purpose — see the password-manager
     // note in the markup), so Enter has to be wired up by hand.
     document.getElementById("dl-key").addEventListener("keydown", (e) => {
@@ -569,8 +608,9 @@
       try {
         const params = new URLSearchParams({ query, limit });
         if (tld) params.set("tld", tld);
-        // The key is optional but signed-in searches skip the upstream's bot
-        // check, so send it when we have one.
+        // Searches need the account secret key in practice: signed-in
+        // requests skip the upstream's bot check. Without it the server
+        // answers 401 and Settings opens below.
         const key = getKey();
         const { res, data } = await fetchJson(`/api/search?${params}`, {
           headers: key ? { Authorization: `Bearer ${key}` } : {},
@@ -721,16 +761,21 @@
         ? `<button type="button" class="dl-btn" data-md5="${esc(md5)}" title="Fast download">${DL_ICON} Download</button>`
         : "";
 
+      // The card is a plain container: the cover and title are the links, and
+      // the download button sits beside them (a <button> inside an <a> is
+      // invalid HTML). The cover link is a duplicate of the title link, so
+      // it's kept out of the tab order and the accessibility tree.
+      const href = esc(book.url);
       return `
-        <a class="book-card" href="${esc(book.url)}" target="_blank" rel="noopener">
-          <div class="cover-wrap">${cover}</div>
+        <div class="book-card">
+          <a class="cover-wrap" href="${href}" target="_blank" rel="noopener" tabindex="-1" aria-hidden="true">${cover}</a>
           <div class="book-info">
-            <div class="book-title">${esc(book.title || "Untitled")}</div>
+            <a class="book-title" href="${href}" target="_blank" rel="noopener">${esc(book.title || "Untitled")}</a>
             ${book.author ? `<div class="book-author">${esc(book.author)}</div>` : ""}
             ${fmtBadge || dlCount ? `<div class="book-meta">${fmtBadge}${dlCount}</div>` : ""}
             ${dlBtn}
           </div>
-        </a>`;
+        </div>`;
     }
 
     async function handleDownload(md5, btn) {
@@ -799,10 +844,7 @@
     // in a data attribute rather than being spliced into JS source.
     resultsEl.addEventListener("click", (e) => {
       const dl = e.target.closest(".dl-btn");
-      if (!dl || !resultsEl.contains(dl)) return;
-      e.preventDefault();
-      e.stopPropagation();
-      if (dl.disabled) return;
+      if (!dl || !resultsEl.contains(dl) || dl.disabled) return;
       handleDownload(dl.dataset.md5, dl);
     });
 
