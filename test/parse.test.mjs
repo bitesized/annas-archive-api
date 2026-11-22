@@ -89,3 +89,56 @@ test("year and size are never mistaken for a format", () => {
   );
   assert.equal(formatOf("Spanish [es] · 2006 · 0.4MB"), null);
 });
+
+/**
+ * Regression coverage for lib/annas.js:134-140 — if the card walk never finds
+ * the "flex pt-3" marker (upstream HTML changed), results must fail safe
+ * (empty author/cover) rather than sharing one card's fields across many.
+ */
+test("a missing card marker leaves author and cover_url empty instead of leaking", () => {
+  const md5A = "a".repeat(32);
+  const md5B = "b".repeat(32);
+  const html = `
+    <div id="shared-ancestor">
+      <div><a href="/md5/${md5A}" class="js-vim-focus">Title A</a></div>
+      <div><a href="/md5/${md5B}" class="js-vim-focus">Title B</a></div>
+      <div>
+        <span class="icon-[mdi--user-edit]"></span>
+        <a>Author belonging to neither card</a>
+      </div>
+    </div>
+  `;
+  const results = parseSearchResults(html, BASE_URL);
+  assert.equal(results.length, 2);
+  for (const r of results) {
+    assert.equal(r.author, "");
+    assert.equal(r.cover_url, null);
+  }
+});
+
+/**
+ * Regression coverage for lib/annas.js:150-163 — a protocol-relative cover
+ * URL must pick up the base's scheme, and a src that merely starts with the
+ * literal text "http" (but isn't a URL) must not be passed through as-is.
+ */
+test("protocol-relative and junk cover URLs resolve against the base", () => {
+  const md5 = "c".repeat(32);
+  const cardFor = (src) => `
+    <div class="flex pt-3">
+      <a href="/md5/${md5}" class="js-vim-focus">Title</a>
+      <div id="list_cover_aarecord_id__md5:${md5}"><img src="${src}"></div>
+    </div>
+  `;
+
+  const protocolRelative = parseSearchResults(
+    cardFor("//covers.example.com/c.jpg"),
+    BASE_URL
+  );
+  assert.equal(protocolRelative[0].cover_url, "https://covers.example.com/c.jpg");
+
+  const junk = parseSearchResults(cardFor("httpfoo/x"), BASE_URL);
+  assert.equal(junk[0].cover_url, `${BASE_URL}/httpfoo/x`);
+
+  const normal = parseSearchResults(cardFor("/covers/c.jpg"), BASE_URL);
+  assert.equal(normal[0].cover_url, `${BASE_URL}/covers/c.jpg`);
+});
