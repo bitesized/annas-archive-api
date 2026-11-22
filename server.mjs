@@ -9,13 +9,37 @@ import { fileURLToPath } from "url";
 import { dirname, join } from "path";
 import searchHandler from "./api/search.js";
 import downloadHandler from "./api/download.js";
+import { rateLimit } from "./lib/http.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
+const publicDir = join(__dirname, "public");
 const app = express();
 
-app.get("/api/search", searchHandler);
-app.get("/api/download", downloadHandler);
-app.use(express.static(join(__dirname, "public")));
+app.disable("x-powered-by");
+// Behind a reverse proxy every request comes from the proxy's address, which
+// would put all clients in one rate-limit bucket. TRUST_PROXY is passed to
+// Express as-is: a hop count ("1"), "loopback", or an address list.
+if (process.env.TRUST_PROXY) {
+  const v = process.env.TRUST_PROXY;
+  app.set("trust proxy", /^\d+$/.test(v) ? Number(v) : v);
+}
+
+const limited = rateLimit({
+  limit: parseInt(process.env.RATE_LIMIT_PER_MINUTE ?? "60", 10) || 0,
+});
+app.get("/api/search", limited, searchHandler);
+app.get("/api/download", limited, downloadHandler);
+app.use("/api", (req, res) => res.status(404).json({ error: "Not found" }));
+app.use(express.static(publicDir));
+
+// Express's default error page is HTML, which the UI can't parse. Anything
+// that gets this far (malformed URL encoding, a handler bug) becomes JSON.
+// eslint-disable-next-line no-unused-vars
+app.use((err, req, res, next) => {
+  const status = err.status || err.statusCode || 500;
+  if (status >= 500) console.error(err);
+  res.status(status).json({ error: status >= 500 ? "Internal server error" : err.message });
+});
 
 const PORT = process.env.PORT || 3000;
 const server = app.listen(PORT, () =>
