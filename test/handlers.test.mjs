@@ -84,6 +84,24 @@ test("search handler: an unexpected error is a generic 500, not its message", as
   }
 });
 
+test("search handler: passes page through and echoes it", async () => {
+  const original = globalThis.fetch;
+  const urls = [];
+  globalThis.fetch = async (url) => {
+    urls.push(String(url));
+    return { status: 200, ok: true, headers: { get: () => null }, text: async () => "" };
+  };
+  try {
+    const res = fakeRes();
+    await searchHandler(fakeReq({ query: { query: "x", page: "3", downloads: "false" } }), res);
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.body.page, 3);
+    assert.match(urls[0], /[?&]page=3(&|$)/);
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
 // --- api/download.js ----------------------------------------------------
 
 test("download handler: a missing key is rejected", async () => {
