@@ -385,6 +385,34 @@
       cursor: not-allowed;
     }
 
+    .meta-item {
+      font-size: 0.65rem;
+      color: #888;
+      white-space: nowrap;
+    }
+
+    .load-more-wrap {
+      display: flex;
+      justify-content: center;
+      margin: 2rem auto 1rem;
+    }
+
+    .load-more {
+      padding: 0.6rem 1.6rem;
+      background: #1e2340;
+      border: 1px solid #3a3a58;
+      border-radius: 8px;
+      color: #8899ff;
+      font-size: 0.9rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s, color 0.15s;
+    }
+
+    .load-more:hover:not(:disabled) { background: #252a50; border-color: #5b6aff; color: #aab4ff; }
+    .load-more:disabled { opacity: 0.5; cursor: not-allowed; }
+    .load-more[hidden] { display: none; }
+
     .dl-btn.error {
       color: #ff6b6b;
       border-color: #5a1a1a;
@@ -463,6 +491,9 @@
 
   <div id="status"></div>
   <div id="results"></div>
+  <div class="load-more-wrap">
+    <button type="button" id="load-more" class="load-more" hidden>Load more</button>
+  </div>
 
   <script>
     const queryInput = document.getElementById("query");
@@ -471,6 +502,8 @@
     const btn = document.getElementById("search-btn");
     const sortSelect = document.getElementById("sort");
     const typeSelect = document.getElementById("type");
+    const limitSelect = document.getElementById("limit");
+    const loadMoreBtn = document.getElementById("load-more");
 
     // --- Mirror (TLD) selection, persisted locally. Lives in the Settings
     // panel because the secret key is sent to whichever mirror is set here.
@@ -566,12 +599,13 @@
     });
     // A different result count means a different fetch, so re-run the last
     // search rather than leaving the old count on screen.
-    document.getElementById("limit").addEventListener("change", () => {
+    limitSelect.addEventListener("change", () => {
       if (lastQuery) {
         queryInput.value = lastQuery;
         doSearch();
       }
     });
+    loadMoreBtn.addEventListener("click", loadMore);
 
     /**
      * fetch() and parse a JSON body. A reverse proxy in front of the server
@@ -592,68 +626,189 @@
       return { res, data: data ?? {} };
     }
 
+    /** Fetch one page of search results; throws with the server's message. */
+    async function fetchPage(query, limit, page) {
+      const params = new URLSearchParams({ query, limit, page });
+      const tld = getTld();
+      if (tld) params.set("tld", tld);
+      // Searches need the account secret key in practice: signed-in
+      // requests skip the upstream's bot check. Without it the server
+      // answers 401 and Settings opens below.
+      const key = getKey();
+      const { res, data } = await fetchJson(`/api/search?${params}`, {
+        headers: key ? { Authorization: `Bearer ${key}` } : {},
+      });
+
+      if (!res.ok) {
+        // A bot check or a rejected key is fixable in Settings — open it.
+        if (res.status === 401) {
+          const panel = document.getElementById("settings");
+          if (panel.hidden) toggleSettings();
+        }
+        throw new Error(data.error || `HTTP ${res.status}`);
+      }
+      return Array.isArray(data.results) ? data.results : [];
+    }
+
     async function doSearch(event) {
       if (event) event.preventDefault();
       const query = queryInput.value.trim();
       if (!query) return;
 
-      const limit = document.getElementById("limit").value;
-      const tld = getTld();
+      const limit = limitSelect.value;
+      const gen = ++searchGen;
 
       btn.disabled = true;
+      lastQuery = query;
+      lastResults = [];
+      hasMore = false;
       resultsEl.innerHTML = "";
+      updateLoadMore();
       statusEl.className = "";
       statusEl.innerHTML = '<span class="spinner"></span> Searching…';
 
       try {
-        const params = new URLSearchParams({ query, limit });
-        if (tld) params.set("tld", tld);
-        // Searches need the account secret key in practice: signed-in
-        // requests skip the upstream's bot check. Without it the server
-        // answers 401 and Settings opens below.
-        const key = getKey();
-        const { res, data } = await fetchJson(`/api/search?${params}`, {
-          headers: key ? { Authorization: `Bearer ${key}` } : {},
-        });
+        const items = await fetchPage(query, limit, 1);
+        if (gen !== searchGen) return; // superseded by a newer search
 
-        if (!res.ok) {
-          // A bot check or a rejected key is fixable in Settings — open it.
-          if (res.status === 401) {
-            const panel = document.getElementById("settings");
-            if (panel.hidden) toggleSettings();
-          }
-          throw new Error(data.error || `HTTP ${res.status}`);
-        }
+        lastLimit = limit;
+        lastPage = 1;
+        lastResults = dedupe([], items);
+        hasMore = items.length > 0;
+        populateTypes(lastResults);
 
-        const items = data?.results ?? [];
-        const total = data?.count ?? items.length;
-
-        lastQuery = query;
-        lastResults = items;
-        lastTotal = total;
-        populateTypes(items);
-
-        if (items.length === 0) {
+        if (lastResults.length === 0) {
+          clearSavedSearch();
           statusEl.textContent = "No results found.";
           return;
         }
 
+        saveSearch();
         renderResults();
       } catch (err) {
+        if (gen !== searchGen) return;
         statusEl.className = "error";
         statusEl.textContent = "Error: " + err.message;
       } finally {
-        btn.disabled = false;
+        if (gen === searchGen) {
+          btn.disabled = false;
+          updateLoadMore();
+        }
       }
+    }
+
+    /** Fetch the next page for the current search and append it. */
+    async function loadMore() {
+      if (!lastQuery || !hasMore || loadingMore) return;
+      const gen = searchGen;
+      const page = lastPage + 1;
+      loadingMore = true;
+      updateLoadMore();
+
+      try {
+        const items = await fetchPage(lastQuery, lastLimit, page);
+        if (gen !== searchGen) return;
+
+        lastPage = page;
+        if (items.length === 0) {
+          hasMore = false;
+          renderResults();
+          statusEl.textContent += " — no more results.";
+        } else {
+          lastResults = dedupe(lastResults, items);
+          populateTypes(lastResults);
+          renderResults();
+        }
+        saveSearch();
+      } catch (err) {
+        if (gen !== searchGen) return;
+        statusEl.className = "error";
+        statusEl.textContent = "Error loading more: " + err.message;
+      } finally {
+        loadingMore = false;
+        if (gen === searchGen) updateLoadMore();
+      }
+    }
+
+    /** Identity for de-duplicating across pages: md5, else the record URL. */
+    function bookId(b) {
+      return (b.md5 || b.url?.match(/\/md5\/([a-f0-9]+)/i)?.[1] || b.url || "").toLowerCase();
+    }
+
+    /** `existing` plus whichever of `incoming` it doesn't already contain. */
+    function dedupe(existing, incoming) {
+      const seen = new Set(existing.map(bookId));
+      const out = existing.slice();
+      for (const b of incoming) {
+        if (!b || typeof b !== "object") continue;
+        const id = bookId(b);
+        if (id && seen.has(id)) continue;
+        if (id) seen.add(id);
+        out.push(b);
+      }
+      return out;
+    }
+
+    function updateLoadMore() {
+      loadMoreBtn.hidden = !(hasMore && lastResults.length);
+      loadMoreBtn.disabled = loadingMore || btn.disabled;
+      loadMoreBtn.textContent = loadingMore ? "Loading…" : "Load more";
+    }
+
+    // --- Last search, kept in sessionStorage so a reload (or coming back to
+    // the tab) shows the same results without hitting the upstream again.
+    // Storage can be unavailable or full; the page works without it.
+    const SEARCH_STORAGE = "annasLastSearch";
+
+    function saveSearch() {
+      try {
+        sessionStorage.setItem(SEARCH_STORAGE, JSON.stringify({
+          query: lastQuery, limit: lastLimit, page: lastPage, hasMore, results: lastResults,
+        }));
+      } catch { /* quota or disabled storage */ }
+    }
+
+    function clearSavedSearch() {
+      try { sessionStorage.removeItem(SEARCH_STORAGE); } catch { /* ignore */ }
+    }
+
+    function restoreSearch() {
+      let saved;
+      try {
+        saved = JSON.parse(sessionStorage.getItem(SEARCH_STORAGE) || "null");
+      } catch {
+        return;
+      }
+      if (!saved || typeof saved.query !== "string" || !Array.isArray(saved.results)) return;
+      if (!saved.results.length) return;
+
+      lastQuery = saved.query;
+      lastLimit = String(saved.limit || limitSelect.value);
+      lastPage = Number.isInteger(saved.page) && saved.page > 0 ? saved.page : 1;
+      hasMore = saved.hasMore !== false;
+      lastResults = dedupe([], saved.results);
+
+      queryInput.value = lastQuery;
+      if ([...limitSelect.options].some((o) => o.value === lastLimit)) {
+        limitSelect.value = lastLimit;
+      }
+      populateTypes(lastResults);
+      renderResults();
+      updateLoadMore();
     }
 
     // --- Sorting and file-type filtering. Both run over the results already on
     // the page: Anna's Archive only exposes its own ordering upstream, and the
     // download counts aren't in the search HTML at all (we fetch them per
     // result), so there is nothing to sort by until the page has come back.
+    // "Load more" appends to the same list, so they cover every page fetched.
     let lastQuery = "";
+    let lastLimit = "20";
+    let lastPage = 1;
     let lastResults = [];
-    let lastTotal = 0;
+    let hasMore = false;
+    let loadingMore = false;
+    let searchGen = 0;
 
     const collator = new Intl.Collator(undefined, { sensitivity: "base", numeric: true });
 
@@ -718,10 +873,11 @@
 
       resultsEl.innerHTML = items.map(bookCard).join("");
 
+      const total = lastResults.length;
       const label = type === "all" ? "" : ` ${type === "unknown" ? "untyped" : type.toUpperCase()}`;
       statusEl.className = "";
       statusEl.textContent = items.length
-        ? `Showing ${items.length}${label} of ${lastTotal} result${lastTotal !== 1 ? "s" : ""}`
+        ? `Showing ${items.length}${label} of ${total} result${total !== 1 ? "s" : ""}`
         : `No${label} results in this search.`;
     }
 
@@ -752,6 +908,12 @@
         ? `<span class="format-badge ${COLOURED_FORMATS.has(fmt) ? esc(fmt) : "other"}">${esc(fmt.toUpperCase())}</span>`
         : "";
 
+      // Optional extras from the search listing; each shown only when present.
+      const extras = [book.year, book.language, book.size]
+        .filter((v) => typeof v === "string" && v.trim())
+        .map((v) => `<span class="meta-item">${esc(v.trim())}</span>`)
+        .join("");
+
       const dlCount = (book.downloads != null)
         ? `<span class="download-count">↓ ${fmtDownloads(book.downloads)}</span>`
         : "";
@@ -772,7 +934,7 @@
           <div class="book-info">
             <a class="book-title" href="${href}" target="_blank" rel="noopener">${esc(book.title || "Untitled")}</a>
             ${book.author ? `<div class="book-author">${esc(book.author)}</div>` : ""}
-            ${fmtBadge || dlCount ? `<div class="book-meta">${fmtBadge}${dlCount}</div>` : ""}
+            ${fmtBadge || extras || dlCount ? `<div class="book-meta">${fmtBadge}${extras}${dlCount}</div>` : ""}
             ${dlBtn}
           </div>
         </div>`;
@@ -864,6 +1026,9 @@
         .replace(/"/g, "&quot;")
         .replace(/'/g, "&#39;");
     }
+
+    // Last, so every function and constant above is initialised first.
+    restoreSearch();
   </script>
 </body>
 </html>
