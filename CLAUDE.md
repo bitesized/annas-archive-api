@@ -14,7 +14,7 @@ PORT=4020 npm run dev  # Use a different port
 
 ```
 lib/annas.js          Core: parseSearchResults, search, fastDownload, checkUpstream
-lib/http.js           Express-only middleware (rate limit) — kept out of api/
+lib/http.js           Express-only middleware (rate limit, CSP) — kept out of api/
 api/search.js         Thin handler — validation + JSON shaping only
 api/download.js       Thin handler — key extraction + proxy only
 api/health.js         Liveness; `?upstream=1` adds a mirror probe
@@ -53,7 +53,7 @@ them — see `isChallenge()`.
 
 **Download key never touches disk.** The key is passed per-request via `Authorization: Bearer` and stored only in the browser's `localStorage`. The server must never log or persist it. The same key is the account secret key used to log in; the in-memory `sessions` cache in `lib/annas.js` stores only the *derived* session cookie, under a sha256 of the key — never the key itself.
 
-**Frontend has no build step.** `public/index.html` is a single file with inline CSS and JS. Do not introduce a bundler.
+**Frontend has no build step.** `public/index.html` is a single file with inline CSS and JS. Do not introduce a bundler. The CSP allows its script by sha256 hash, so keep exactly one inline `<script>` block and never add inline event handlers (`onclick=` etc.) or `javascript:` URLs — use `addEventListener`.
 
 ## Environment variables
 

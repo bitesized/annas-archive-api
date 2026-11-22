@@ -74,7 +74,8 @@ authorises fast downloads. Searches without it fail (see
 ## Run with Docker
 
 Builds on `node:24.22.1-alpine`, production dependencies only, runs as the non-root
-`node` user.
+`node` user under `tini` (so `docker stop` shuts it down promptly). A
+`HEALTHCHECK` polls `/api/health`.
 
 ```bash
 docker build -t annas-archive-api .
@@ -97,21 +98,37 @@ the app as a systemd service. No secrets, no hard-coded addresses — auth is vi
 your SSH agent and every setting has a flag.
 
 You need SSH access to the Proxmox node with your key loaded (`ssh-add -l`) and
-a host alias in `~/.ssh/config` (default: `proxmox`), plus a container template
-on the node (e.g. `debian-13-standard`).
+a host alias in `~/.ssh/config` (default: `proxmox`). The newest
+`debian-13-standard` template on the node is used, and downloaded with `pveam`
+if there isn't one.
 
 ```bash
 ./deploy/deploy-lxc.sh                                    # create and start
 ./deploy/deploy-lxc.sh --port 9000 --memory 1024          # override defaults
+./deploy/deploy-lxc.sh --update                           # ship a new version
 ./deploy/deploy-lxc.sh --help                             # all flags
 ./deploy/undeploy-lxc.sh                                  # stop and destroy
 ```
 
 Deploy picks a free VMID, creates a Debian 13 container on DHCP, installs Node
-24 from NodeSource and the app, registers the service, and prints the
-container's IP. Flags: `--host`, `--vmid`, `--hostname`, `--template`, `--storage`, `--disk`,
-`--cores`, `--memory`, `--swap`, `--bridge`, `--mac`, `--port`, `--base-url`,
-`--timezone`, `--tags`.
+24 from NodeSource and the app, registers the service, smoke-tests
+`/api/health`, and prints the container's IP. Flags: `--host`, `--vmid`,
+`--hostname`, `--template`, `--storage`, `--disk`, `--cores`, `--memory`,
+`--swap`, `--bridge`, `--mac`, `--port`, `--base-url`, `--timezone`, `--tags`.
+
+Only **committed** files are deployed (`git archive HEAD`); the script warns if
+the working tree is dirty.
+
+The service runs as a `DynamicUser` with no capabilities, a read-only
+filesystem (`ProtectSystem=strict`) and no home directory. Its settings live in
+`/etc/annas-archive-api.env` inside the container — edit that file and run
+`systemctl restart annas-archive-api` to change one.
+
+**Updating.** `--update` redeploys HEAD into the existing container (found by
+`--vmid` or `--hostname`): it builds the new version beside the old one, runs
+`npm ci`, swaps them, restarts, and smoke-tests. A failed install leaves the
+running version untouched, and the env file is never overwritten. No need to
+undeploy first.
 
 Undeploy finds the container by hostname, shows what it will remove, and asks
 before destroying it. `--vmid` targets a specific one, `--yes` skips the prompt.
@@ -362,24 +379,32 @@ Unreachable or unparseable upstreams throw `AnnasArchiveError`.
 
 One static page, `public/index.html` — inline CSS and vanilla JS, no build step.
 
-- Search bar with a results-count selector (10/20/30/50) wired to `limit`.
+- Search bar with a results-count selector (10/20/30/50) wired to `limit`;
+  changing it re-runs the search. **Load more** fetches the next `page` and
+  drops duplicates.
 - File-type filter and sort controls (relevance, most downloaded, title,
   author, file type). Both work on the results already fetched — Anna's Archive
   only offers its own ordering upstream, and download counts aren't in the
   search HTML at all. The filter is rebuilt from each search's results, so it
   only lists types that would actually match.
 - Results as a grid of cards: cover (📖 placeholder when missing), title,
-  author, colour-coded format badge, and download count (`15.4k`). PDF, EPUB,
-  DJVU and MOBI each have their own badge colour; every other type shares one.
-  The card links to the detail page.
+  author, colour-coded format badge, year, language, size and download count
+  (`15.4k`). PDF, EPUB, DJVU and MOBI each have their own badge colour; every
+  other type shares one. The cover and title link to the detail page.
 - A **Download** button per card calls `/api/download` and opens the resolved
-  URL in a new tab, with inline error states.
-- A **⚙ Settings** panel holding the secret key and the mirror. The key lives in
-  `localStorage` (`annasDownloadKey`) and is sent as a `Bearer` token on both
-  search and download requests.
+  URL in a new tab, with inline error states. The tab is opened on click so
+  popup blockers allow it, and only `http(s)` URLs are followed.
+- A **⚙ Settings** panel holding the account secret key (with a Show/Hide
+  toggle; Enter saves) and the mirror. The key lives in `localStorage`
+  (`annasDownloadKey`) and is sent as a `Bearer` token on both search and
+  download requests.
+- The last search is kept in `sessionStorage`, so a reload restores it.
+- Follows the system light/dark preference.
 
 Every scraped string is HTML-escaped before it reaches the DOM — search results
-are user-submitted data and treated as an XSS vector.
+are user-submitted data and treated as an XSS vector. As a second layer the
+server sends a strict Content-Security-Policy: the page's single inline script
+is allowed by hash, and there are no inline event handlers.
 
 ## Project layout
 
@@ -392,7 +417,7 @@ api/
   errors.js        Shared error → JSON response mapping
 lib/
   annas.js         Scrape + download core, session handling
-  http.js          Express middleware (rate limit)
+  http.js          Express middleware (rate limit, security headers/CSP)
 public/
   index.html       The entire front end
 test/
