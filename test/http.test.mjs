@@ -4,7 +4,15 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { rateLimit } from "../lib/http.js";
+import { createHash } from "node:crypto";
+import { inlineScriptHashes, rateLimit } from "../lib/http.js";
+
+test("inlineScriptHashes hashes inline scripts only", () => {
+  const body = "\n  console.log('hi');\n";
+  const html = `<script src="/x.js"></script><script>${body}</script>`;
+  const expected = createHash("sha256").update(body).digest("base64");
+  assert.deepEqual(inlineScriptHashes(html), [`'sha256-${expected}'`]);
+});
 
 function fakeRes() {
   return {

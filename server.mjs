@@ -10,7 +10,7 @@ import { dirname, join } from "path";
 import searchHandler from "./api/search.js";
 import downloadHandler from "./api/download.js";
 import healthHandler from "./api/health.js";
-import { rateLimit } from "./lib/http.js";
+import { rateLimit, securityHeaders } from "./lib/http.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const publicDir = join(__dirname, "public");
@@ -24,6 +24,8 @@ if (process.env.TRUST_PROXY) {
   const v = process.env.TRUST_PROXY;
   app.set("trust proxy", /^\d+$/.test(v) ? Number(v) : v);
 }
+
+app.use(securityHeaders(join(publicDir, "index.html")));
 
 const limited = rateLimit({
   limit: parseInt(process.env.RATE_LIMIT_PER_MINUTE ?? "60", 10) || 0,
