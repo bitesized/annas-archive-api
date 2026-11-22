@@ -8,8 +8,8 @@
     "node": ">=18"
   },
   "scripts": {
-    "dev": "node dev.mjs",
-    "start": "node dev.mjs",
+    "dev": "node server.mjs",
+    "start": "node server.mjs",
     "test": "node --test"
   },
   "dependencies": {

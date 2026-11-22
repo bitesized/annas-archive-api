@@ -1,5 +1,5 @@
 /**
- * Local server. Serves `public/` statically with express and mounts each file
+ * HTTP server. Serves `public/` statically with express and mounts each file
  * in `api/` as a route handler. The handlers are framework-agnostic
  * (req.query / res.status().json()), so they stay small and easy to test.
  */

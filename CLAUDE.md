@@ -18,7 +18,7 @@ api/search.js         Thin handler — validation + JSON shaping only
 api/download.js       Thin handler — key extraction + proxy only
 api/bearer.js         Shared `Authorization: Bearer` parsing for both handlers
 public/index.html     Entire frontend (HTML + CSS + vanilla JS, no build)
-dev.mjs               Express server wiring (static + api/ routes)
+server.mjs            Express server wiring (static + api/ routes)
 test/parse.test.mjs   Parser tests using saved fixture HTML
 ```
 

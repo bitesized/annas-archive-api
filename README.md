@@ -19,7 +19,7 @@ Node 18+, no build step, no database.
                                  HTTP  ·  JSON
                               ▼
 ┌──────────────────────────────────────────────────────────┐
-│                Express server  —  dev.mjs                │
+│                Express server  —  server.mjs             │
 │                                                          │
 │         api/search.js            api/download.js         │
 │          validate + shape          key + proxy           │
@@ -126,7 +126,7 @@ redeploy breaks any DHCP reservation. Pass the old MAC back in:
 
 ## API
 
-Two `GET` endpoints, both returning JSON. `dev.mjs` serves `public/` and mounts
+Two `GET` endpoints, both returning JSON. `server.mjs` serves `public/` and mounts
 each file in `api/` as a handler; the handlers are framework-agnostic
 (`req.query` in, `res.status().json()` out) and all real logic lives in
 `lib/annas.js`.
@@ -335,7 +335,7 @@ test/
 deploy/
   deploy-lxc.sh    Create a Proxmox LXC, run the app as a systemd service
   undeploy-lxc.sh  Stop and destroy it
-dev.mjs            Express server
+server.mjs         Express server
 Dockerfile         node:24.22.1-alpine, non-root, prod deps
 .dockerignore      Keeps the build context lean
 ```
