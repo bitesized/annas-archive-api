@@ -9,7 +9,9 @@
 #
 # Discovered defaults from the target Proxmox host, matching existing CTs:
 #   - storage  : local-lvm  (SSD lvmthin) — same pool as the adguard CT
-#   - template : local:vztmpl/debian-13-standard (present)
+#   - template : newest local:vztmpl/debian-13-standard_* on the host; if none
+#                is present, the newest one `pveam available` lists is
+#                downloaded to the `local` storage first
 #   - node     : Node 24 from NodeSource. Debian 13's own nodejs (20.x) is
 #                still vulnerable to CVE-2026-111497 (Brotli decoder RCE).
 #   - network  : DHCP on vmbr0 (same as the jellyfin CT)
@@ -25,7 +27,7 @@
 #   --host <alias>       SSH host/alias for the Proxmox node   [proxmox]
 #   --vmid <id>          Container VMID                         [auto: first free >=103]
 #   --hostname <name>    Container hostname                     [annas-archive-api]
-#   --template <volid>   CT template volume id                  [debian-13-standard]
+#   --template <volid>   CT template volume id                  [auto: newest debian-13-standard]
 #   --storage <pool>     rootfs storage pool                    [local-lvm]
 #   --disk <GB>          rootfs size in GB                      [4]
 #   --cores <n>          vCPUs                                  [1]
@@ -48,7 +50,7 @@ set -euo pipefail
 PVE_HOST="proxmox"
 VMID=""
 CT_HOSTNAME="annas-archive-api"
-TEMPLATE="local:vztmpl/debian-13-standard_13.1-2_amd64.tar.zst"
+TEMPLATE=""   # auto-discovered on the host unless --template is given
 ROOTFS_STORAGE="local-lvm"
 DISK_GB=4
 CORES=1
@@ -137,6 +139,22 @@ fi
 SSH "pct status $VMID >/dev/null 2>&1 || qm status $VMID >/dev/null 2>&1" \
   && die "VMID $VMID is already taken." || true
 log "Using VMID $VMID."
+
+# ---------------------------------------------------------------------------
+# 1b. Pick the CT template (newest Debian 13 point release)
+# ---------------------------------------------------------------------------
+if [ -z "$TEMPLATE" ]; then
+  TEMPLATE="$(SSH 'pveam list local 2>/dev/null | awk "{print \$1}" | grep "^local:vztmpl/debian-13-standard_" | sort -V | tail -n 1')" || true
+  if [ -z "$TEMPLATE" ]; then
+    log "No debian-13-standard template on 'local'; looking for the newest available…"
+    TEMPLATE_NAME="$(SSH 'pveam update >/dev/null 2>&1 || true; pveam available --section system | awk "{print \$2}" | grep "^debian-13-standard_" | sort -V | tail -n 1')" || true
+    [ -n "$TEMPLATE_NAME" ] || die "No debian-13-standard template available from pveam. Pass --template explicitly."
+    log "Downloading $TEMPLATE_NAME…"
+    SSH "pveam download local '$TEMPLATE_NAME'" >/dev/null
+    TEMPLATE="local:vztmpl/$TEMPLATE_NAME"
+  fi
+fi
+log "Using template $TEMPLATE."
 
 # ---------------------------------------------------------------------------
 # 2. Create the container (DHCP, unprivileged — matches existing CTs)
