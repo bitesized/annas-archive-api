@@ -24,6 +24,6 @@ export default async function handler(req, res) {
     const data = await fastDownload(md5, key, { tld });
     res.status(200).json(data);
   } catch (err) {
-    res.status(err.status || 502).json({ error: err.message });
+    res.status(err.status || 502).json({ error: err.message, code: err.code });
   }
 }

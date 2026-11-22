@@ -71,9 +71,23 @@ test("resolveBaseUrl swaps the TLD onto the configured host", () => {
   assert.equal(resolveBaseUrl(".se"), "https://annas-archive.se");
 });
 
-test("resolveBaseUrl falls back to BASE_URL for a non-letters TLD", () => {
-  assert.equal(resolveBaseUrl("gd1"), BASE_URL);
-  assert.equal(resolveBaseUrl("<script>"), BASE_URL);
+test("resolveBaseUrl rejects a malformed TLD instead of falling back", () => {
+  for (const tld of ["gd1", "<script>"]) {
+    assert.throws(
+      () => resolveBaseUrl(tld),
+      (err) => err.status === 400 && err.code === "UNKNOWN_MIRROR"
+    );
+  }
+});
+
+test("resolveBaseUrl rejects a TLD that isn't on the allowlist", () => {
+  // These would resolve to hosts on a local network, and the key is posted there.
+  for (const tld of ["local", "lan", "internal", "li"]) {
+    assert.throws(
+      () => resolveBaseUrl(tld),
+      (err) => err.status === 400 && err.code === "UNKNOWN_MIRROR"
+    );
+  }
 });
 
 // --- isChallenge --------------------------------------------------------

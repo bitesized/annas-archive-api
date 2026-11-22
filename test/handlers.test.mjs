@@ -44,6 +44,16 @@ test("search handler: a missing query is rejected", async () => {
   assert.equal(res.body.error, "query is required");
 });
 
+test("search handler: an unknown mirror is a 400, not a silent fallback", async () => {
+  const res = fakeRes();
+  await searchHandler(
+    fakeReq({ query: { query: "x", tld: "local" }, headers: { authorization: "Bearer k" } }),
+    res
+  );
+  assert.equal(res.statusCode, 400);
+  assert.equal(res.body.code, "UNKNOWN_MIRROR");
+});
+
 // --- api/download.js ----------------------------------------------------
 
 test("download handler: a missing key is rejected", async () => {
@@ -80,4 +90,17 @@ test("download handler: a non-hex md5 is rejected", async () => {
   );
   assert.equal(res.statusCode, 400);
   assert.match(res.body.error, /32-character hex string/);
+});
+
+test("download handler: an unknown mirror is a 400, not a silent fallback", async () => {
+  const res = fakeRes();
+  await downloadHandler(
+    fakeReq({
+      query: { md5: "a".repeat(32), tld: "lan" },
+      headers: { authorization: "Bearer test-key" },
+    }),
+    res
+  );
+  assert.equal(res.statusCode, 400);
+  assert.equal(res.body.code, "UNKNOWN_MIRROR");
 });
