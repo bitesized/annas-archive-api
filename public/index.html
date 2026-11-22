@@ -5,12 +5,112 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Book Search</title>
   <style>
+    /* Colours are tokens so the light scheme below can swap them in one
+       place. Dark is the default. */
+    :root {
+      color-scheme: dark;
+      --bg: #0f0f13;
+      --surface: #1a1a24;
+      --surface-2: #15151d;
+      --surface-3: #111118;
+      --border: #2a2a38;
+      --text: #e8e8f0;
+      --on-accent: #fff;
+      --muted: #888;
+      --muted-2: #aaa;
+      --faint: #666;
+      --accent: #5b6aff;
+      --accent-hover: #4a58ee;
+      --accent-soft-text: #cdd2ff;
+      --disabled: #333;
+      --spinner-track: #444;
+      --link: #8b97ff;
+      --link-hover: #aab3ff;
+      --btn-soft-bg: #1e2340;
+      --btn-soft-border: #3a3a58;
+      --accent-text: #8899ff;
+      --btn-soft-hover-bg: #252a50;
+      --btn-soft-hover-text: #aab4ff;
+      --badge-bg: #2a2a3e;
+      --badge-border: #3a3a55;
+      --error: #ff6b6b;
+      --error-border: #5a1a1a;
+      --error-bg: #1e1010;
+      --ok: #66bb6a;
+      --warn: #ff8a65;
+      --pdf-border: #5a2a1a;
+      --pdf-bg: #2a1510;
+      --epub-border: #1a4a1e;
+      --epub-bg: #101e12;
+      --djvu: #ffd54f;
+      --djvu-border: #4a3a00;
+      --djvu-bg: #1e1800;
+      --mobi: #ce93d8;
+      --mobi-border: #3a1a4a;
+      --mobi-bg: #180e20;
+      --warning-border: #5a3a1a;
+      --warning-bg: #1e1710;
+      --warning-text: #d7a76b;
+      --warning-strong: #ffb877;
+      --heading: #fff;
+    }
+
+    @media (prefers-color-scheme: light) {
+      :root {
+        color-scheme: light;
+        --bg: #f6f6f9;
+        --surface: #ffffff;
+        --surface-2: #fbfbfd;
+        --surface-3: #ececf2;
+        --border: #d6d6e0;
+        --text: #1c1c28;
+        --on-accent: #fff;
+        --muted: #62626e;
+        --muted-2: #55555f;
+        --faint: #7a7a86;
+        --accent: #4b5ae6;
+        --accent-hover: #3a48d0;
+        --accent-soft-text: #3a48d0;
+        --disabled: #c4c4cf;
+        --spinner-track: #d0d0da;
+        --link: #3f4fd6;
+        --link-hover: #2c3ab8;
+        --btn-soft-bg: #eef0ff;
+        --btn-soft-border: #c9cdf5;
+        --accent-text: #3f4fd6;
+        --btn-soft-hover-bg: #e2e5ff;
+        --btn-soft-hover-text: #2c3ab8;
+        --badge-bg: #eef0ff;
+        --badge-border: #c9cdf5;
+        --error: #c62828;
+        --error-border: #f1b5b5;
+        --error-bg: #fdeeee;
+        --ok: #2e7d32;
+        --warn: #c2410c;
+        --pdf-border: #f5c4ae;
+        --pdf-bg: #fff1ea;
+        --epub-border: #b9dfbb;
+        --epub-bg: #edf7ee;
+        --djvu: #8a6d00;
+        --djvu-border: #ecd98a;
+        --djvu-bg: #fff9e0;
+        --mobi: #8e3a9e;
+        --mobi-border: #e2c2e8;
+        --mobi-bg: #f8eefa;
+        --warning-border: #ecc89a;
+        --warning-bg: #fff6ea;
+        --warning-text: #8a5a1c;
+        --warning-strong: #a0520a;
+        --heading: #0f0f18;
+      }
+    }
+
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
     body {
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      background: #0f0f13;
-      color: #e8e8f0;
+      background: var(--bg);
+      color: var(--text);
       min-height: 100vh;
       padding: 2rem 1rem;
     }
@@ -24,12 +124,12 @@
       font-size: 2rem;
       font-weight: 700;
       letter-spacing: -0.5px;
-      color: #fff;
+      color: var(--heading);
     }
 
     header p {
       margin-top: 0.4rem;
-      color: #888;
+      color: var(--muted);
       font-size: 0.9rem;
     }
 
@@ -43,17 +143,17 @@
     .search-bar input {
       flex: 1;
       padding: 0.75rem 1rem;
-      border: 1px solid #2a2a38;
+      border: 1px solid var(--border);
       border-radius: 8px;
-      background: #1a1a24;
-      color: #e8e8f0;
+      background: var(--surface);
+      color: var(--text);
       font-size: 1rem;
       outline: none;
       transition: border-color 0.15s;
     }
 
     .search-bar input:focus {
-      border-color: #5b6aff;
+      border-color: var(--accent);
     }
 
     /* type="search" brings its own chrome; the clear button is unreadable on
@@ -63,8 +163,8 @@
 
     .search-bar button {
       padding: 0.75rem 1.5rem;
-      background: #5b6aff;
-      color: #fff;
+      background: var(--accent);
+      color: var(--on-accent);
       border: none;
       border-radius: 8px;
       font-size: 1rem;
@@ -74,8 +174,8 @@
       white-space: nowrap;
     }
 
-    .search-bar button:hover { background: #4a58ee; }
-    .search-bar button:disabled { background: #333; cursor: not-allowed; }
+    .search-bar button:hover { background: var(--accent-hover); }
+    .search-bar button:disabled { background: var(--disabled); cursor: not-allowed; }
 
     .options {
       display: flex;
@@ -86,14 +186,14 @@
       margin: 0 auto 2rem;
     }
 
-    .options label { font-size: 0.85rem; color: #888; }
+    .options label { font-size: 0.85rem; color: var(--muted); }
 
     .options select {
       padding: 0.35rem 0.65rem;
-      border: 1px solid #2a2a38;
+      border: 1px solid var(--border);
       border-radius: 6px;
-      background: #1a1a24;
-      color: #e8e8f0;
+      background: var(--surface);
+      color: var(--text);
       font-size: 0.85rem;
       outline: none;
       cursor: pointer;
@@ -102,30 +202,30 @@
     .settings-toggle {
       margin-left: auto;
       padding: 0.35rem 0.7rem;
-      border: 1px solid #2a2a38;
+      border: 1px solid var(--border);
       border-radius: 6px;
-      background: #1a1a24;
-      color: #aaa;
+      background: var(--surface);
+      color: var(--muted-2);
       font-size: 0.8rem;
       cursor: pointer;
       transition: border-color 0.15s, color 0.15s;
     }
 
-    .settings-toggle:hover { border-color: #5b6aff; color: #cdd2ff; }
+    .settings-toggle:hover { border-color: var(--accent); color: var(--accent-soft-text); }
 
     .settings {
       max-width: 700px;
       margin: 0 auto 1.5rem;
       padding: 1rem;
-      background: #15151d;
-      border: 1px solid #2a2a38;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
       border-radius: 8px;
     }
 
     .settings > label {
       display: block;
       font-size: 0.8rem;
-      color: #aaa;
+      color: var(--muted-2);
       margin-bottom: 0.5rem;
     }
 
@@ -134,15 +234,15 @@
     .settings-row input {
       flex: 1;
       padding: 0.55rem 0.75rem;
-      border: 1px solid #2a2a38;
+      border: 1px solid var(--border);
       border-radius: 6px;
-      background: #1a1a24;
-      color: #e8e8f0;
+      background: var(--surface);
+      color: var(--text);
       font-size: 0.9rem;
       outline: none;
     }
 
-    .settings-row input:focus { border-color: #5b6aff; }
+    .settings-row input:focus { border-color: var(--accent); }
 
     /* Masks the secret key without using <input type="password">, which is
        what makes password managers treat this page as a login form. */
@@ -154,22 +254,22 @@
     /* Browsers without text-security would show the key in clear. Hide the
        glyphs outright there instead; the Show button reveals them. */
     @supports not (-webkit-text-security: disc) {
-      .masked { color: transparent !important; caret-color: #e8e8f0; }
+      .masked { color: transparent !important; caret-color: var(--text); }
     }
 
     .settings-row button.secondary {
       background: transparent;
-      border: 1px solid #2a2a38;
-      color: #aaa;
+      border: 1px solid var(--border);
+      color: var(--muted-2);
       font-weight: 500;
     }
 
-    .settings-row button.secondary:hover { border-color: #5b6aff; color: #cdd2ff; background: transparent; }
+    .settings-row button.secondary:hover { border-color: var(--accent); color: var(--accent-soft-text); background: transparent; }
 
     .settings-row button {
       padding: 0.55rem 1.1rem;
-      background: #5b6aff;
-      color: #fff;
+      background: var(--accent);
+      color: var(--on-accent);
       border: none;
       border-radius: 6px;
       font-size: 0.9rem;
@@ -177,62 +277,62 @@
       cursor: pointer;
     }
 
-    .settings-row button:hover { background: #4a58ee; }
+    .settings-row button:hover { background: var(--accent-hover); }
 
     .settings-hint {
       margin-top: 0.6rem;
       font-size: 0.72rem;
-      color: #666;
+      color: var(--faint);
       line-height: 1.5;
     }
 
-    #key-state.set { color: #66bb6a; }
-    #key-state.unset { color: #ff8a65; }
+    #key-state.set { color: var(--ok); }
+    #key-state.unset { color: var(--warn); }
 
     .settings-divider {
       margin: 1.1rem 0 0;
       border: 0;
-      border-top: 1px solid #2a2a38;
+      border-top: 1px solid var(--border);
     }
 
     .settings > label.spaced { margin-top: 1.1rem; }
 
     .settings-row.narrow input { flex: 0 0 160px; }
 
-    .settings-hint a { color: #8b97ff; }
-    .settings-hint a:hover { color: #aab3ff; }
+    .settings-hint a { color: var(--link); }
+    .settings-hint a:hover { color: var(--link-hover); }
 
     .settings-warning {
       display: flex;
       gap: 0.5rem;
       margin-top: 0.6rem;
       padding: 0.6rem 0.7rem;
-      border: 1px solid #5a3a1a;
+      border: 1px solid var(--warning-border);
       border-radius: 6px;
-      background: #1e1710;
+      background: var(--warning-bg);
       font-size: 0.72rem;
       line-height: 1.5;
-      color: #d7a76b;
+      color: var(--warning-text);
     }
 
-    .settings-warning strong { color: #ffb877; font-weight: 600; }
+    .settings-warning strong { color: var(--warning-strong); font-weight: 600; }
 
     #status {
       text-align: center;
       font-size: 0.9rem;
-      color: #888;
+      color: var(--muted);
       min-height: 1.4rem;
       margin-bottom: 1.5rem;
     }
 
-    #status.error { color: #ff6b6b; }
+    #status.error { color: var(--error); }
 
     .spinner {
       display: inline-block;
       width: 18px;
       height: 18px;
-      border: 2px solid #444;
-      border-top-color: #5b6aff;
+      border: 2px solid var(--spinner-track);
+      border-top-color: var(--accent);
       border-radius: 50%;
       animation: spin 0.7s linear infinite;
       vertical-align: middle;
@@ -250,8 +350,8 @@
     }
 
     .book-card {
-      background: #1a1a24;
-      border: 1px solid #2a2a38;
+      background: var(--surface);
+      border: 1px solid var(--border);
       border-radius: 10px;
       overflow: hidden;
       display: flex;
@@ -262,13 +362,14 @@
     .book-card:hover,
     .book-card:focus-within {
       transform: translateY(-3px);
-      border-color: #5b6aff;
+      border-color: var(--accent);
     }
 
     .cover-wrap {
       display: block;
+      text-decoration: none;
       aspect-ratio: 2/3;
-      background: #111118;
+      background: var(--surface-3);
       overflow: hidden;
     }
 
@@ -285,7 +386,7 @@
       display: flex;
       align-items: center;
       justify-content: center;
-      color: #333;
+      color: var(--disabled);
       font-size: 2.5rem;
     }
 
@@ -305,16 +406,16 @@
       -webkit-line-clamp: 3;
       -webkit-box-orient: vertical;
       overflow: hidden;
-      color: #e8e8f0;
+      color: var(--text);
       text-decoration: none;
     }
 
     .book-title:hover { text-decoration: underline; }
-    .book-title:focus-visible { outline: 2px solid #5b6aff; outline-offset: 2px; }
+    .book-title:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
     .book-author {
       font-size: 0.75rem;
-      color: #888;
+      color: var(--muted);
       display: -webkit-box;
       -webkit-line-clamp: 1;
       -webkit-box-orient: vertical;
@@ -336,23 +437,23 @@
       padding: 0.1rem 0.35rem;
       border-radius: 4px;
       text-transform: uppercase;
-      background: #2a2a3e;
-      color: #8899ff;
-      border: 1px solid #3a3a55;
+      background: var(--badge-bg);
+      color: var(--accent-text);
+      border: 1px solid var(--badge-border);
     }
 
-    .format-badge.pdf  { color: #ff8a65; border-color: #5a2a1a; background: #2a1510; }
-    .format-badge.epub { color: #66bb6a; border-color: #1a4a1e; background: #101e12; }
-    .format-badge.djvu { color: #ffd54f; border-color: #4a3a00; background: #1e1800; }
-    .format-badge.mobi { color: #ce93d8; border-color: #3a1a4a; background: #180e20; }
+    .format-badge.pdf  { color: var(--warn); border-color: var(--pdf-border); background: var(--pdf-bg); }
+    .format-badge.epub { color: var(--ok); border-color: var(--epub-border); background: var(--epub-bg); }
+    .format-badge.djvu { color: var(--djvu); border-color: var(--djvu-border); background: var(--djvu-bg); }
+    .format-badge.mobi { color: var(--mobi); border-color: var(--mobi-border); background: var(--mobi-bg); }
 
     /* Everything else — fb2, azw3, cbz, txt … — shares one badge colour so the
        four common formats stay distinguishable at a glance. */
-    .format-badge.other { color: #8899ff; border-color: #3a3a55; background: #2a2a3e; }
+    .format-badge.other { color: var(--accent-text); border-color: var(--badge-border); background: var(--badge-bg); }
 
     .download-count {
       font-size: 0.68rem;
-      color: #666;
+      color: var(--faint);
       margin-left: auto;
     }
 
@@ -364,10 +465,10 @@
       width: 100%;
       margin-top: 0.5rem;
       padding: 0.4rem 0.5rem;
-      background: #1e2340;
-      border: 1px solid #3a3a58;
+      background: var(--btn-soft-bg);
+      border: 1px solid var(--btn-soft-border);
       border-radius: 6px;
-      color: #8899ff;
+      color: var(--accent-text);
       font-size: 0.75rem;
       font-weight: 600;
       cursor: pointer;
@@ -375,9 +476,9 @@
     }
 
     .dl-btn:hover:not(:disabled) {
-      background: #252a50;
-      border-color: #5b6aff;
-      color: #aab4ff;
+      background: var(--btn-soft-hover-bg);
+      border-color: var(--accent);
+      color: var(--btn-soft-hover-text);
     }
 
     .dl-btn:disabled {
@@ -387,7 +488,7 @@
 
     .meta-item {
       font-size: 0.65rem;
-      color: #888;
+      color: var(--muted);
       white-space: nowrap;
     }
 
@@ -399,24 +500,24 @@
 
     .load-more {
       padding: 0.6rem 1.6rem;
-      background: #1e2340;
-      border: 1px solid #3a3a58;
+      background: var(--btn-soft-bg);
+      border: 1px solid var(--btn-soft-border);
       border-radius: 8px;
-      color: #8899ff;
+      color: var(--accent-text);
       font-size: 0.9rem;
       font-weight: 600;
       cursor: pointer;
       transition: background 0.15s, border-color 0.15s, color 0.15s;
     }
 
-    .load-more:hover:not(:disabled) { background: #252a50; border-color: #5b6aff; color: #aab4ff; }
+    .load-more:hover:not(:disabled) { background: var(--btn-soft-hover-bg); border-color: var(--accent); color: var(--btn-soft-hover-text); }
     .load-more:disabled { opacity: 0.5; cursor: not-allowed; }
     .load-more[hidden] { display: none; }
 
     .dl-btn.error {
-      color: #ff6b6b;
-      border-color: #5a1a1a;
-      background: #1e1010;
+      color: var(--error);
+      border-color: var(--error-border);
+      background: var(--error-bg);
     }
   </style>
 </head>
