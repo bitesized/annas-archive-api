@@ -1,5 +1,8 @@
 # Anna's Archive API
 
+> [!WARNING]
+> Anna's Archive has closed permanently. Any copycat mirror that appears in its place may be unsafe.
+
 A self-contained [Anna's Archive](https://annas-archive.org) search API and
 fast-download proxy with a built-in web UI. It scrapes the search page into
 JSON, fills in live download counts, and proxies fast-download requests.
